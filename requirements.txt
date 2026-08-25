@@ -1,0 +1,8 @@
+# Laufzeit Phase 1: keine externen Abhängigkeiten.
+# Das Tool nutzt ausschließlich die Standardbibliothek (csv, datetime, statistics,
+# collections, dataclasses, argparse). Das hält den Einstieg installationsfrei und
+# macht die Rechenwege nachvollziehbar — pandas/pm4py kommen erst in Phase 2/3,
+# wenn XES-Import und Visualisierung dazukommen.
+
+# Nur für die Tests:
+pytest>=8.0

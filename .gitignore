@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Generierte Reports — Ordner bleibt, Inhalt nicht ins Repo
+output/*
+!output/.gitkeep
+
+# Rohdaten (Event-Logs) gehören nicht ins Repo: gross, volatil, oft vertraulich.
+# Die feste Testdatei liegt bewusst unter tests/ und ist versioniert.
+data/*
+!data/.gitkeep
