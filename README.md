@@ -1,10 +1,11 @@
 # Process-Mining-Tool for Consulting
 
 Rekonstruiert aus einem Event-Log den **tatsächlich gelebten** Prozess, rechnet die
-Kennzahlen und markiert die Stellen, die erklärungsbedürftig sind — also das, was
-in der Diagnosephase sonst von Hand aus Systemexporten zusammengesucht wird.
+Kennzahlen, markiert die Stellen, die erklärungsbedürftig sind, und zeichnet daraus
+eine Prozesslandkarte — also das, was in der Diagnosephase sonst von Hand aus
+Systemexporten zusammengesucht wird.
 
-**Stand: Phase 1 + Phase 2 (Generalisierung) — fertig und getestet.**
+**Stand: Phase 1–3 vollständig — fertig und getestet.**
 
 ## Schnellstart
 
@@ -18,8 +19,16 @@ python -m src.main data/mein_log.csv        # eigenes Log
 python -m pytest                            # Tests
 ```
 
-Das Tool selbst braucht **keine externen Pakete** — nur die Standardbibliothek.
-`pytest` wird ausschließlich für die Tests installiert.
+**Das Tool hat keine Laufzeit-Abhängigkeiten.** Alles läuft auf der
+Standardbibliothek — auch die Bilder. DOT und SVG sind Textformate, die das Tool
+selbst schreibt, Layout-Berechnung inklusive (`src/svgexport.py`). Es wird
+**kein Graphviz** benötigt, weder als Python-Paket noch als Systemprogramm.
+`pip install -r requirements.txt` holt nur `pytest` für die Tests.
+
+Zu jedem Bild entsteht zusätzlich eine `.dot`-Datei. Die braucht das Tool nicht,
+sie ist ein offenes Austauschformat: wer Graphviz einsetzt, kann sie
+weiterverwenden (`dot -Tsvg output/prozesslandkarte.dot -o karte.svg`) oder in
+einen Online-Viewer einfügen.
 
 ### CLI-Optionen
 
@@ -37,6 +46,8 @@ Das Tool selbst braucht **keine externen Pakete** — nur die Standardbibliothek
 | `--percentile P` | Perzentil für Wartezeit-Ausreißer (Default: 90) |
 | `--min-observations N` | ab wie vielen Beobachtungen eine Kante bewertet wird (Default: 5) |
 | `--rare-threshold A` | Anteil, unter dem eine Kante als seltener Pfad gilt (Default: 0.01) |
+| `--no-graphics` | keine Prozesslandkarte und keinen Variantenvergleich erzeugen |
+| `--variant-graphs N` | Anzahl Abweichungen neben dem Happy Path (Default: 3) |
 | `-q`, `--quiet` | Report nur in Dateien schreiben, nicht auf die Konsole |
 
 Exitcodes: `0` Erfolg · `1` Log unbrauchbar · `2` Selbsttest fehlgeschlagen ·
@@ -93,6 +104,13 @@ Nach `output/`:
 | `waiting_time_outliers.csv` | jeder Ausreißer mit Case und Quellzeilen |
 | `rare_paths.csv` | seltene Kanten mit Fallabdeckung |
 | `validation_issues.csv` | jeder Befund mit Regel, Zeilennummer und Klartext |
+| `prozesslandkarte.svg` / `.dot` | Prozesslandkarte |
+| `varianten_vergleich.svg` / `.dot` | Happy Path und die drei häufigsten Abweichungen |
+
+Die SVGs öffnen Sie mit jedem Browser (Doppelklick genügt) — sie sind skalierbar
+und lassen sich direkt in eine Präsentation ziehen. Wenn Sie ein Pixelbild
+brauchen: im Browser öffnen und als PNG speichern, oder das SVG in PowerPoint
+einfügen (dort ist es sogar in Formen zerlegbar).
 
 ## Validierungsregeln
 
@@ -140,6 +158,41 @@ fünfmal auftritt, ist ein Sonderweg dieses Falls und kein verbreiteter Pfad.
 Hinweis zur Arithmetik: unter 101 Fällen kann keine Kante die 1-%-Schwelle
 unterschreiten; der Report weist das aus, statt „kein Befund" unkommentiert zu lassen.
 
+## Visueller Report
+
+**Prozesslandkarte** (`prozesslandkarte.svg`). Knoten sind Aktivitäten, Kanten die
+DFG-Übergänge. Die Kantendicke ist proportional zur Häufigkeit (1–6, bezogen auf die
+häufigste Kante), die Beschriftung zeigt Anzahl und Ø-Wartezeit. Startaktivitäten
+sind hellblau gefüllt, Endaktivitäten haben einen doppelten Rand — eine Aktivität,
+die beides ist, bekommt beides. Eine Legende im Bild erklärt die Farben.
+
+Die **Ampel** je Kante, in dieser Prüfreihenfolge:
+
+| Farbe | Bedingung |
+|---|---|
+| **grau** | weniger als `--min-observations` Beobachtungen — nicht bewertbar |
+| **rot** | die Kante enthält mindestens einen Wartezeit-Ausreißer über ihrer 90.-Perzentil-Schwelle |
+| **grün** | der Median der Kante liegt unter dem Median **aller** Wartezeiten des Logs |
+| **gelb** | alles dazwischen |
+
+Grau steht bewusst vorn: eine Kante, die in Phase 2 gar nicht bewertet wurde, darf
+im Bild nicht als unauffällig erscheinen. Rot schlägt die Medianbetrachtung — eine
+Kante mit einem Extremfall ist auffällig, auch wenn sie im Mittel schnell läuft.
+
+**Variantenvergleich** (`varianten_vergleich.svg`). Der Happy Path steht links als
+eigener Graph mit grünem Rahmen, daneben die drei nächsthäufigsten Varianten. Ein
+Schritt, den eine Variante zusätzlich hat, ist **orange** hervorgehoben; fehlende
+Schritte des Happy Path stehen als Text unter dem jeweiligen Graphen
+(„fehlt: Pruefung"). Kommt eine Aktivität in einer Variante mehrfach vor, bleibt die
+Darstellung eine lineare Kette und wird nicht zur Schleife.
+
+**Wie das Layout entsteht.** `svgexport.py` rechnet ein Schichtenlayout, wie es
+Graphviz' `dot` auch tut: Rückwärtskanten per Tiefensuche finden (im Prozess sind
+das die Schleifen), Ränge über den längsten Weg vergeben, Reihenfolge innerhalb
+eines Rangs über das Baryzentrum der Nachbarn glätten, dann Koordinaten und
+Bézierkurven. Knoten mit Selbstschleife bekommen Kopfraum reserviert, damit der
+Bogen nicht durch den Knoten darüber läuft.
+
 ## Selbsttests
 
 Zwei Abzählungen laufen bei **jedem** Lauf und brechen bei Abweichung mit
@@ -160,7 +213,7 @@ nicht als `assert`, weil `assert` unter `python -O` entfernt würde.
 python -m pytest
 ```
 
-218 Tests. Datengrundlage der Auswertung ist **ausschließlich**
+293 Tests. Datengrundlage der Auswertung ist **ausschließlich**
 `tests/testdaten.csv`: eine kleine, handgeschriebene Datei mit bewusst eingebauten
 Fehlern und vollständig dokumentiertem Sollergebnis (`tests/testdaten_README.md` —
 inklusive der von Hand nachgerechneten Perzentil-Schwellen).
@@ -174,6 +227,12 @@ kommen zusätzlich winzige, im Test selbst geschriebene CSV-Schnipsel zum Einsat
 Die sind ebenso fest und handgeschrieben — sie prüfen die Regel als Regel, nicht
 nur das eine Beispiel aus der Referenzdatei.
 
+Die Grafiken werden auf zwei Ebenen geprüft: der **DOT-Quelltext** auf Knoten,
+Kanten, Farben und Dicken — und das **SVG** auf wohlgeformtes XML, korrekte
+Geometrie (keine überlappenden Knoten, nichts außerhalb der Zeichenfläche) und
+die erwarteten Farben. Ein Test stellt zusätzlich sicher, dass das Paket
+`graphviz` gar nicht installiert ist, damit die Unabhängigkeit nachweisbar bleibt.
+
 ## Projektstruktur
 
 ```
@@ -184,6 +243,10 @@ nur das eine Beispiel aus der Referenzdatei.
 │   ├── discovery.py            # Directly-Follows-Graph, Varianten, Selbsttests
 │   ├── metrics.py              # Case-Dauer, Events je Case, Perzentile
 │   ├── anomalies.py            # Rework, Wartezeit-Ausreißer, seltene Pfade
+│   ├── visualize.py            # baut die Bilder: Farbregeln, Beschriftungen
+│   ├── graphmodel.py           # neutrales Graphmodell (Knoten, Kanten, Cluster)
+│   ├── dotexport.py            # Modell -> DOT-Quelltext
+│   ├── svgexport.py            # Modell -> SVG, inkl. eigenem Layout
 │   └── main.py                 # Orchestrierung, CLI, Report
 ├── tests/
 │   ├── testdaten.csv           # feste Referenzdatei
@@ -195,8 +258,6 @@ nur das eine Beispiel aus der Referenzdatei.
 
 ## Noch nicht enthalten
 
-- **Phase 3** — Prozesslandkarte mit graphviz, Kantendicke nach Häufigkeit,
-  Ampel-Farbcodierung nach Wartezeit, Variantenvergleich gegen den Happy Path
 - **Phase 4** — Bedienung: Report soll sich ohne manuelles Öffnen zeigen, Eingabe
   ohne zwingende Kommandozeilen-Angabe
 - **XES-Direktimport** über pm4py (aktuell nur CSV-Exporte im XES-Spaltenschema)

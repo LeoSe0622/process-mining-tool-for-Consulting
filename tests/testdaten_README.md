@@ -249,3 +249,95 @@ Die Duplikatzeile 14 bleibt als eigenständiges Event erhalten:
 | Rework | unverändert: `Genehmigung → Genehmigung` steht direkt hintereinander |
 
 Die Case-Dauern ändern sich nicht — das Duplikat trägt keinen neuen Zeitpunkt bei.
+
+## Sollergebnis des visuellen Reports (Phase 3)
+
+Geprüft wird auf zwei Ebenen: der **DOT-Quelltext** (Knoten, Kanten, Farben,
+Dicken) und das **SVG** (wohlgeformtes XML, Geometrie, Farben). Beides erzeugt
+das Tool selbst — Graphviz wird nicht benötigt.
+
+### Gesamtmedian aller Wartezeiten — Bezugsgröße der Ampel
+
+Alle 29 Wartezeiten des Logs, sortiert (in Sekunden):
+
+    0, 3.600, 7.200, 9.000, 10.800, 10.800, 14.400, 16.200, 18.000, 20.400,
+    21.600, 24.300, 59.700, 64.800, [65.700], 72.000, 75.600, 79.200, 82.800,
+    82.800, 82.800, 90.000, 90.000, 90.000, 95.400, 101.700, 154.800, 244.800,
+    604.800
+
+n = 29 (ungerade), der Median ist der **15. Wert = 65.700 s = 18h 15m**.
+
+### Kantenfarben der Prozesslandkarte
+
+| Kante | n | Ø-Wartezeit | Ampel | Grund |
+|---|---|---|---|---|
+| Pruefung → Genehmigung | 10 | 1d 5h 27m | **rot** | Ausreißer C9 (2d 20h) |
+| Antrag eingegangen → Pruefung | 9 | 21h 18m 20s | **rot** | Ausreißer C10 (7d) |
+| Antrag eingegangen → Genehmigung | 2 | 1d 2h 37m 30s | grau | n < 5 |
+| Nachfrage → Pruefung | 2 | 5h 20m | grau | n < 5 |
+| Pruefung → Nachfrage | 2 | 18h 47m 30s | grau | n < 5 |
+| Antrag eingegangen → pruefung | 1 | 3h 0m | grau | n < 5 |
+| Genehmigung → Auszahlung | 1 | 18h 15m | grau | n < 5 |
+| Pruefung → Pruefung | 1 | 6h 0m | grau | n < 5 |
+| pruefung → Genehmigung | 1 | 22h 0m | grau | n < 5 |
+
+**2 rote, 7 graue Kanten — keine grüne, keine gelbe.** Das ist kein Fehler: nur
+zwei Kanten haben genug Beobachtungen, um bewertet zu werden, und beide enthalten
+einen Ausreißer. Grün und Gelb werden deshalb mit synthetischen Fällen im Test
+geprüft (sechs schnelle A→B gegen sechs langsame C→D, Gesamtmedian 50.030 s).
+
+### Kantendicken (penwidth, proportional zur häufigsten Kante)
+
+| Anzahl | Rechnung | penwidth |
+|---|---|---|
+| 10 | 1 + 5 · 10/10 | 6,0 |
+| 9 | 1 + 5 · 9/10 | 5,5 |
+| 2 | 1 + 5 · 2/10 | 2,0 |
+| 1 | 1 + 5 · 1/10 | 1,5 |
+
+### Knotenmarkierung
+
+| Aktivität | Markierung |
+|---|---|
+| Antrag eingegangen | hellblau gefüllt **und** doppelter Rand (Start: 13, Ende: 1 — Case C5) |
+| Pruefung | hellblau gefüllt (Start: 1 — Case C14) |
+| Genehmigung | doppelter Rand (Ende: 12) |
+| Auszahlung | doppelter Rand (Ende: 1) |
+| Nachfrage, pruefung | ohne Markierung |
+
+`Pruefung` und `pruefung` bleiben **zwei getrennte Knoten** — so wird der
+V07-Befund im Bild sichtbar.
+
+### Variantenvergleich — 4 Cluster
+
+| Cluster | Variante | Zusatzschritt (orange) | fehlt |
+|---|---|---|---|
+| 0 | **HAPPY PATH** — 5 Fälle (35,7 %): Antrag eingegangen → Pruefung → Genehmigung | — | — |
+| 1 | Abweichung 1 — 2 Fälle (14,3 %): Antrag eingegangen → Genehmigung | — | Pruefung |
+| 2 | Abweichung 2 — 2 Fälle (14,3 %): Antrag → Pruefung → Nachfrage → Pruefung → Genehmigung | **Nachfrage** | — |
+| 3 | Abweichung 3 — 1 Fall (7,1 %): Antrag eingegangen | — | Pruefung, Genehmigung |
+
+Genau **ein** Knoten im ganzen Bild ist orange (`Nachfrage` in Cluster 2).
+
+Cluster 2 enthält `Pruefung` zweimal. Die Knoten-IDs sind positionsbezogen
+(`v2_1` und `v2_3`), damit daraus eine lineare Kette wird und keine Schleife.
+
+### Layout der Prozesslandkarte (SVG)
+
+Das Schichtenlayout muss die Aktivitäten in dieser Rangfolge anordnen:
+
+| Rang | Aktivitäten |
+|---|---|
+| 0 | Antrag eingegangen |
+| 1 | pruefung, Pruefung |
+| 2 | Genehmigung, Nachfrage |
+| 3 | Auszahlung |
+
+`Nachfrage → Pruefung` ist die einzige Rückwärtskante (sie schließt mit
+`Pruefung → Nachfrage` einen Kreis) und wird unten herum geführt.
+`Pruefung → Pruefung` ist eine Selbstschleife und wird als Bogen über dem Knoten
+gezeichnet; dafür reserviert das Layout Kopfraum, sonst liefe der Bogen durch den
+darüberliegenden Knoten `pruefung`.
+
+Zugesichert wird außerdem: **keine zwei Knotenkästen überlappen sich**, und kein
+gezeichnetes Element liegt außerhalb der Zeichenfläche.

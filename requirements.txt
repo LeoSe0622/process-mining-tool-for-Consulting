@@ -1,8 +1,14 @@
-# Laufzeit Phase 1: keine externen Abhängigkeiten.
-# Das Tool nutzt ausschließlich die Standardbibliothek (csv, datetime, statistics,
-# collections, dataclasses, argparse). Das hält den Einstieg installationsfrei und
-# macht die Rechenwege nachvollziehbar — pandas/pm4py kommen erst in Phase 2/3,
-# wenn XES-Import und Visualisierung dazukommen.
+# Das Tool hat KEINE Laufzeit-Abhängigkeiten.
+#
+# Einlesen, Validierung, DFG, Varianten, Kennzahlen und Anomalien laufen
+# ausschließlich auf der Standardbibliothek (csv, datetime, statistics,
+# collections, dataclasses, argparse). Auch der visuelle Report kommt ohne
+# Fremdpakete aus: DOT und SVG sind Textformate, die src/dotexport.py und
+# src/svgexport.py selbst erzeugen — inklusive Layout-Berechnung.
+#
+# Kein Graphviz nötig, weder als Python-Paket noch als Systemprogramm.
+# Wer Graphviz dennoch einsetzt, kann die mitgeschriebenen .dot-Dateien
+# unverändert weiterverwenden.
 
 # Nur für die Tests:
 pytest>=8.0

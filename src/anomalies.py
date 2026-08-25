@@ -145,6 +145,26 @@ def waiting_times(cases: Mapping[str, Sequence[Event]]) -> dict[Transition, list
     return dict(gesammelt)
 
 
+def all_waiting_seconds(cases: Mapping[str, Sequence[Event]]) -> list[float]:
+    """Alle Wartezeiten des Logs in einem Topf, über alle Kanten hinweg."""
+    return [
+        beobachtung.seconds
+        for beobachtungen in waiting_times(cases).values()
+        for beobachtung in beobachtungen
+    ]
+
+
+def overall_waiting_median(cases: Mapping[str, Sequence[Event]]) -> float | None:
+    """Median aller Wartezeiten des Logs — die Bezugsgröße der Ampel.
+
+    Bewusst der *globale* Median und nicht der je Kante: die Prozesslandkarte soll
+    zeigen, wo der Prozess insgesamt steht. Jede Kante gegen ihre eigene Verteilung
+    zu färben, machte fast alles grün — jede Kante ist für sich genommen normal —
+    und der Engpass würde unsichtbar.
+    """
+    return percentile(all_waiting_seconds(cases), 50.0)
+
+
 def find_waiting_time_outliers(
     cases: Mapping[str, Sequence[Event]],
     p: float = DEFAULT_PERCENTILE,

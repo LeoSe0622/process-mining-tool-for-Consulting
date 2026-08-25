@@ -55,6 +55,7 @@ from src.discovery import (
 from src.ingest import RULE_DESCRIPTIONS, EventLogError, IngestResult, load_event_log
 from src.mapping import ColumnMapping, MappingError, PRESETS, parse_map_arguments
 from src.metrics import LogMetrics, Summary, compute_metrics, format_duration
+from src.visualize import write_visuals
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INPUT = PROJECT_ROOT / "tests" / "testdaten.csv"
@@ -76,6 +77,22 @@ class AnalysisConfig:
     auto_map: bool = True
     delimiter: str | None = None
     encoding: str | None = None
+    graphics: bool = True
+    variant_graphs: int = 3
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """Ergebnis eines vollständigen Laufs: Report, geschriebene Dateien, Warnungen.
+
+    Warnungen sind Dinge, die das Ergebnis nicht ungültig machen — allen voran ein
+    fehlendes Graphviz-Systemprogramm. Sie werden gesammelt statt sofort gedruckt,
+    damit die Bibliothek nicht auf die Konsole schreibt.
+    """
+
+    report: str
+    files: dict[str, Path]
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -608,11 +625,21 @@ def run(
     input_path: str | Path,
     output_dir: str | Path,
     config: AnalysisConfig | None = None,
-) -> tuple[str, dict[str, Path]]:
+) -> RunResult:
     """Kompletter Lauf. Wirft bei unbrauchbarem Log oder fehlgeschlagenem Selbsttest."""
-    analysis = analyse(input_path, config)
+    einstellungen = config or AnalysisConfig()
+    analysis = analyse(input_path, einstellungen)
     report_text = build_report(analysis)
-    return report_text, write_outputs(Path(output_dir), analysis, report_text)
+    dateien = write_outputs(Path(output_dir), analysis, report_text)
+
+    warnungen: list[str] = []
+    if einstellungen.graphics:
+        bilder, warnungen = write_visuals(
+            Path(output_dir), analysis, varianten_anzahl=einstellungen.variant_graphs
+        )
+        dateien.update(bilder)
+
+    return RunResult(report=report_text, files=dateien, warnings=warnungen)
 
 
 # --------------------------------------------------------------------------
@@ -696,6 +723,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         f"(Default: {DEFAULT_RARE_THRESHOLD:g} = 1 %%)",
     )
 
+    gruppe_bilder = parser.add_argument_group("Visueller Report")
+    gruppe_bilder.add_argument(
+        "--no-graphics",
+        action="store_true",
+        help="keine Prozesslandkarte und keinen Variantenvergleich erzeugen",
+    )
+    gruppe_bilder.add_argument(
+        "--variant-graphs",
+        type=int,
+        default=3,
+        help="Anzahl Abweichungen neben dem Happy Path (Default: 3)",
+    )
+
     parser.add_argument(
         "-q", "--quiet", action="store_true", help="Report nicht auf der Konsole ausgeben"
     )
@@ -720,6 +760,8 @@ def config_from_args(args: argparse.Namespace) -> AnalysisConfig:
         raise MappingError("--min-observations muss mindestens 1 sein")
     if not 0.0 <= args.rare_threshold <= 1.0:
         raise MappingError("--rare-threshold muss zwischen 0 und 1 liegen")
+    if args.variant_graphs < 0:
+        raise MappingError("--variant-graphs darf nicht negativ sein")
 
     return AnalysisConfig(
         top=args.top,
@@ -731,6 +773,8 @@ def config_from_args(args: argparse.Namespace) -> AnalysisConfig:
         auto_map=not args.no_auto_map,
         delimiter=args.delimiter,
         encoding=args.encoding,
+        graphics=not args.no_graphics,
+        variant_graphs=args.variant_graphs,
     )
 
 
@@ -748,7 +792,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         config = config_from_args(args)
-        report_text, geschrieben = run(Path(args.input), Path(args.output_dir), config)
+        ergebnis = run(Path(args.input), Path(args.output_dir), config)
     except MappingError as fehler:
         print(f"FEHLER in der Konfiguration: {fehler}", file=sys.stderr)
         return 3
@@ -760,9 +804,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if not args.quiet:
-        print(report_text)
-    for name, pfad in geschrieben.items():
+        print(ergebnis.report)
+    for pfad in ergebnis.files.values():
         print(f"geschrieben: {pfad}")
+    for warnung in ergebnis.warnings:
+        print(f"WARNUNG: {warnung}", file=sys.stderr)
     return 0
 
 

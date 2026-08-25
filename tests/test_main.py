@@ -19,9 +19,14 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.fixture()
 def lauf(testdaten_pfad, tmp_path):
-    """Kompletter Lauf in einen temporären Ausgabeordner."""
-    report_text, pfade = run(testdaten_pfad, tmp_path / "output")
-    return report_text, pfade
+    """Kompletter Lauf in einen temporären Ausgabeordner.
+
+    Ohne Grafik: welche Bilddateien entstehen, hängt davon ab, ob das
+    Graphviz-Systemprogramm installiert ist. Diese Tests prüfen Report und
+    CSV-Ausgaben und sollen davon unabhängig sein — die Grafik hat eigene Tests.
+    """
+    ergebnis = run(testdaten_pfad, tmp_path / "output", AnalysisConfig(graphics=False))
+    return ergebnis.report, ergebnis.files
 
 
 def test_lauf_schreibt_alle_dateien(lauf):
@@ -212,25 +217,75 @@ def test_report_ist_reproduzierbar(testdaten_pfad):
 
 
 def test_keep_duplicates_aendert_das_ergebnis(testdaten_pfad, tmp_path):
-    config = AnalysisConfig(keep_duplicates=True)
-    report_text, _ = run(testdaten_pfad, tmp_path / "output", config)
+    config = AnalysisConfig(keep_duplicates=True, graphics=False)
+    report_text = run(testdaten_pfad, tmp_path / "output", config).report
     assert "44 Events − 14 Cases = 30 erwartete Übergänge" in report_text
     assert "beibehalten" in report_text
     assert "Prozessvarianten               : 9" in report_text
 
 
 def test_rare_threshold_ist_einstellbar(testdaten_pfad, tmp_path):
-    config = AnalysisConfig(rare_threshold=0.10)
-    report_text, pfade = run(testdaten_pfad, tmp_path / "output", config)
-    assert "9. SELTENE PFADE (Kanten in unter 10,0 % der Fälle)" in report_text
-    assert len(lies_csv(pfade["rare_paths"])) == 4
+    config = AnalysisConfig(rare_threshold=0.10, graphics=False)
+    ergebnis = run(testdaten_pfad, tmp_path / "output", config)
+    assert "9. SELTENE PFADE (Kanten in unter 10,0 % der Fälle)" in ergebnis.report
+    assert len(lies_csv(ergebnis.files["rare_paths"])) == 4
 
 
 def test_top_begrenzt_uebergaenge_und_varianten(testdaten_pfad, tmp_path):
-    config = AnalysisConfig(top=2)
-    report_text, _ = run(testdaten_pfad, tmp_path / "output", config)
+    config = AnalysisConfig(top=2, graphics=False)
+    report_text = run(testdaten_pfad, tmp_path / "output", config).report
     assert "3. TOP-2 ÜBERGÄNGE" in report_text
     assert "... und 6 weitere Varianten" in report_text
+
+
+# --- Anbindung des visuellen Reports ----------------------------------------
+
+
+def test_lauf_erzeugt_bilder_und_quellen(testdaten_pfad, tmp_path):
+    ergebnis = run(testdaten_pfad, tmp_path / "output")
+    for schluessel in (
+        "prozesslandkarte", "prozesslandkarte_dot",
+        "varianten_vergleich", "varianten_vergleich_dot",
+    ):
+        assert ergebnis.files[schluessel].is_file()
+    assert ergebnis.warnings == []
+
+
+def test_lauf_braucht_keine_externe_abhaengigkeit(testdaten_pfad, tmp_path):
+    """Weder das Paket 'graphviz' noch das Programm 'dot' dürfen nötig sein.
+
+    Regression: früher hing die Bilderzeugung an beidem. Jetzt entstehen DOT und
+    SVG im Tool selbst — ein Import von 'graphviz' darf nirgends mehr auftauchen.
+    """
+    import importlib.util
+
+    assert importlib.util.find_spec("graphviz") is None, (
+        "Das Paket 'graphviz' ist installiert — der Test kann die Unabhängigkeit "
+        "dann nicht mehr beweisen."
+    )
+    ergebnis = run(testdaten_pfad, tmp_path / "output")
+    assert ergebnis.files["prozesslandkarte"].is_file()
+    assert ergebnis.files["varianten_vergleich"].is_file()
+
+
+def test_no_graphics_erzeugt_keine_bilder(testdaten_pfad, tmp_path):
+    ergebnis = run(testdaten_pfad, tmp_path / "output", AnalysisConfig(graphics=False))
+    assert not any(schluessel.startswith("prozesslandkarte") for schluessel in ergebnis.files)
+    assert ergebnis.warnings == []
+
+
+def test_cli_no_graphics(testdaten_pfad, tmp_path, capsys):
+    code = main([str(testdaten_pfad), "-o", str(tmp_path / "output"), "--no-graphics", "--quiet"])
+    assert code == 0
+    assert "prozesslandkarte" not in capsys.readouterr().out
+
+
+def test_cli_erzeugt_svg(testdaten_pfad, tmp_path, capsys):
+    code = main([str(testdaten_pfad), "-o", str(tmp_path / "output"), "--quiet"])
+    assert code == 0
+    ausgabe = capsys.readouterr()
+    assert "prozesslandkarte.svg" in ausgabe.out
+    assert ausgabe.err == ""
 
 
 def test_config_aus_cli_argumenten():

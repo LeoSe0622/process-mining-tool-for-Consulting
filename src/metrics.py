@@ -132,12 +132,24 @@ def compute_metrics(cases: Mapping[str, Sequence[Event]]) -> LogMetrics:
 
 
 def format_duration(seconds: float) -> str:
-    """Sekunden als lesbare Dauer, z. B. ``1d 23h 15m`` oder ``0m``."""
+    """Sekunden als lesbare Dauer, z. B. ``1d 23h 15m``, ``1m 30s`` oder ``0m``.
+
+    Ein von null verschiedener Sekundenrest wird **immer** ausgegeben, egal wie
+    viele Tage, Stunden oder Minuten davorstehen. Die frühere Fassung verschluckte
+    ihn, sobald Minuten vorhanden waren: aus 90 s wurde ``1m``. Bei Wartezeiten
+    ist das keine Rundung, sondern ein verschwundener Messwert.
+
+    Ausnahme bleibt die Dauer unter einer Minute: dort wäre das führende ``0m``
+    nur Ballast, ``45s`` ist die klarere Angabe.
+    """
     total = int(round(abs(seconds)))
     vorzeichen = "-" if seconds < 0 else ""
     tage, rest = divmod(total, 86400)
     stunden, rest = divmod(rest, 3600)
     minuten, sekunden = divmod(rest, 60)
+
+    if not tage and not stunden and not minuten and sekunden:
+        return f"{vorzeichen}{sekunden}s"
 
     teile: list[str] = []
     if tage:
@@ -145,6 +157,6 @@ def format_duration(seconds: float) -> str:
     if stunden or tage:
         teile.append(f"{stunden}h")
     teile.append(f"{minuten}m")
-    if not tage and not stunden and sekunden and not minuten:
-        teile = [f"{sekunden}s"]
+    if sekunden:
+        teile.append(f"{sekunden}s")
     return vorzeichen + " ".join(teile)

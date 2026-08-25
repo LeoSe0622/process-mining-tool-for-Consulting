@@ -99,6 +99,13 @@ def test_compute_metrics_ohne_cases():
 @pytest.mark.parametrize(
     "sekunden, erwartet",
     [
+        # Regression: der Sekundenrest wurde verschluckt, sobald Minuten da waren
+        (90, "1m 30s"),
+        (125, "2m 5s"),
+        (3_665, "1h 1m 5s"),
+        (266_415, "3d 2h 0m 15s"),
+        (95_850, "1d 2h 37m 30s"),
+        # unverändertes Verhalten für volle Minuten
         (0, "0m"),
         (45, "45s"),
         (1_800, "30m"),
@@ -115,3 +122,16 @@ def test_compute_metrics_ohne_cases():
 )
 def test_format_duration(sekunden, erwartet):
     assert format_duration(sekunden) == erwartet
+
+
+def test_format_duration_verliert_keine_sekunde():
+    """Die Ausgabe muss sich verlustfrei zurückrechnen lassen."""
+    for sekunden in (0, 1, 45, 90, 125, 3_665, 95_850, 266_415):
+        text = format_duration(sekunden)
+        faktoren = {"d": 86_400, "h": 3_600, "m": 60, "s": 1}
+        summe = sum(int(teil[:-1]) * faktoren[teil[-1]] for teil in text.split())
+        assert summe == sekunden, f"{text} entspricht nicht {sekunden} s"
+
+
+def test_format_duration_negativ():
+    assert format_duration(-90) == "-1m 30s"
