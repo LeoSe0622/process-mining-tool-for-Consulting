@@ -6,12 +6,39 @@ Pro Case: Dauer (letzter − erster Zeitstempel) und Anzahl Events.
 
 from __future__ import annotations
 
+import math
 import statistics
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Mapping, Sequence
 
 from .ingest import Event
+
+
+def percentile(values: Sequence[float], p: float) -> float | None:
+    """Perzentil mit linearer Interpolation zwischen den beiden Nachbarwerten.
+
+    Bewusst selbst gerechnet statt über ``statistics.quantiles``: die Methode ist
+    damit festgelegt und von Hand nachrechenbar, was bei den Sollwerten der
+    Testdaten den Unterschied zwischen "geprüft" und "geglaubt" ausmacht.
+
+    Rang ``r = (n − 1) · p/100``; liegt r zwischen zwei Werten, wird anteilig
+    interpoliert. Für p=90 und n=10 ist r=8,1 — also der neuntgrößte Wert plus
+    ein Zehntel des Abstands zum zehntgrößten.
+    """
+    if not values:
+        return None
+    if not 0.0 <= p <= 100.0:
+        raise ValueError(f"Perzentil muss zwischen 0 und 100 liegen, war {p}")
+    daten = sorted(float(wert) for wert in values)
+    if len(daten) == 1:
+        return daten[0]
+    rang = (len(daten) - 1) * (p / 100.0)
+    unten = math.floor(rang)
+    oben = math.ceil(rang)
+    if unten == oben:
+        return daten[int(rang)]
+    return daten[unten] + (daten[oben] - daten[unten]) * (rang - unten)
 
 
 @dataclass(frozen=True)

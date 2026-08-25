@@ -1,4 +1,4 @@
-"""Directly-Follows-Graph (DFG) plus eingebauter Vollständigkeits-Selbsttest.
+"""Directly-Follows-Graph (DFG), Varianten und eingebauter Vollständigkeits-Selbsttest.
 
 Der DFG ist das automatisch erzeugte Prozessdiagramm: für jedes Paar von
 Aktivitäten, die in einem Case direkt aufeinander folgen, wird ein Zähler
@@ -107,6 +107,106 @@ def top_transitions(dfg: Mapping[Transition, int], limit: int = 10) -> list[tupl
     unverändertem Input reproduzierbar bleibt.
     """
     return sorted(dfg.items(), key=lambda item: (-item[1], item[0]))[:limit]
+
+
+@dataclass(frozen=True)
+class Variant:
+    """Eine Prozessvariante: eine konkrete Aktivitätsfolge und die Fälle dazu."""
+
+    sequence: tuple[str, ...]
+    cases: tuple[str, ...]
+
+    @property
+    def count(self) -> int:
+        return len(self.cases)
+
+    @property
+    def length(self) -> int:
+        return len(self.sequence)
+
+    def as_text(self, trenner: str = " → ") -> str:
+        return trenner.join(self.sequence) if self.sequence else "(leer)"
+
+
+@dataclass(frozen=True)
+class VariantAnalysis:
+    """Alle Varianten eines Logs, absteigend nach Häufigkeit."""
+
+    variants: tuple[Variant, ...]
+    case_count: int
+
+    @property
+    def happy_path(self) -> Variant | None:
+        """Die häufigste Variante — der tatsächlich gelebte Standardprozess."""
+        return self.variants[0] if self.variants else None
+
+    @property
+    def happy_path_is_tied(self) -> bool:
+        """True, wenn mindestens eine weitere Variante gleich häufig ist.
+
+        Dann ist "die häufigste Variante" keine eindeutige Aussage mehr, und der
+        Report muss das sagen, statt eine willkürliche Auswahl als Ergebnis
+        auszugeben.
+        """
+        return (
+            len(self.variants) > 1
+            and self.variants[0].count == self.variants[1].count
+        )
+
+    @property
+    def variant_count(self) -> int:
+        return len(self.variants)
+
+    def share(self, variant: Variant) -> float:
+        """Anteil der Fälle, die dieser Variante folgen."""
+        return variant.count / self.case_count if self.case_count else 0.0
+
+    def coverage(self, top: int) -> float:
+        """Anteil der Fälle, den die häufigsten ``top`` Varianten zusammen abdecken."""
+        if not self.case_count:
+            return 0.0
+        return sum(v.count for v in self.variants[:top]) / self.case_count
+
+
+def build_variants(cases: Mapping[str, Sequence[Event]]) -> VariantAnalysis:
+    """Gruppiert Cases nach identischer Aktivitätsfolge und zählt sie.
+
+    Die Folge wird als Tupel gebildet — damit ist sie hashbar und zwei Fälle mit
+    demselben Ablauf landen zwangsläufig im selben Topf. Sortiert wird absteigend
+    nach Häufigkeit, bei Gleichstand alphabetisch nach der Folge, damit der Report
+    bei unverändertem Input reproduzierbar bleibt.
+    """
+    nach_folge: dict[tuple[str, ...], list[str]] = {}
+    for case_id, events in cases.items():
+        folge = tuple(activity_sequence(events))
+        nach_folge.setdefault(folge, []).append(case_id)
+
+    varianten = sorted(
+        (Variant(sequence=folge, cases=tuple(ids)) for folge, ids in nach_folge.items()),
+        key=lambda variant: (-variant.count, variant.sequence),
+    )
+    return VariantAnalysis(variants=tuple(varianten), case_count=len(cases))
+
+
+def verify_variants(analysis: VariantAnalysis, cases: Mapping[str, Sequence[Event]]) -> None:
+    """Selbsttest für die Varianten: jeder Case gehört zu genau einer Variante.
+
+    Dieselbe Logik wie beim DFG-Check — die Summe der Variantenhäufigkeiten muss
+    exakt die Anzahl der Cases ergeben. Ein Case, der doppelt oder gar nicht
+    einsortiert wurde, fällt damit sofort auf.
+    """
+    summe = sum(variant.count for variant in analysis.variants)
+    if summe != len(cases):
+        raise DfgCompletenessError(
+            f"Varianten-Selbsttest fehlgeschlagen: {summe} einsortierte Fälle, "
+            f"aber {len(cases)} Cases im Log (Differenz {summe - len(cases):+d})."
+        )
+    zugeordnet = [case_id for variant in analysis.variants for case_id in variant.cases]
+    if len(set(zugeordnet)) != len(zugeordnet):
+        raise DfgCompletenessError(
+            "Varianten-Selbsttest fehlgeschlagen: mindestens ein Case ist mehreren "
+            "Varianten zugeordnet."
+        )
 
 
 def activities(cases: Mapping[str, Sequence[Event]]) -> list[str]:

@@ -18,3 +18,33 @@ C4,Genehmigung,2024-01-11T12:00:00
 ,Pruefung,2024-01-11T08:00:00
 C4,,2024-01-11T13:00:00
 C5,Antrag eingegangen,2024-01-12T09:00:00
+C6,Antrag eingegangen,2024-01-15T08:00:00
+C6,Pruefung,2024-01-15T10:00:00
+C6,Genehmigung,2024-01-16T09:00:00
+C7,Antrag eingegangen,2024-01-16T08:00:00
+C7,Pruefung,2024-01-16T11:00:00
+C7,Genehmigung,2024-01-17T10:00:00
+C8,Antrag eingegangen,2024-01-17T08:00:00
+C8,Pruefung,2024-01-17T09:00:00
+C8,Pruefung,2024-01-17T15:00:00
+C8,Genehmigung,2024-01-18T09:00:00
+C9,Antrag eingegangen,2024-01-18T08:00:00
+C9,Pruefung,2024-01-18T12:00:00
+C9,Nachfrage,2024-01-19T09:00:00
+C9,Pruefung,2024-01-19T14:00:00
+C9,Genehmigung,2024-01-22T10:00:00
+C10,Antrag eingegangen,2024-01-19T08:00:00
+C10,Pruefung,2024-01-26T08:00:00
+C10,Genehmigung,2024-01-27T09:00:00
+C11,Antrag eingegangen,2024-01-22T08:00:00
+C11,Pruefung,2024-01-22T08:00:00
+C11,Genehmigung,2024-01-23T09:00:00
+C12,Antrag eingegangen,2024-01-23T08:00:00
+C12,pruefung,2024-01-23T11:00:00
+C12,Genehmigung,2024-01-24T09:00:00
+C13,Antrag eingegangen,2024-01-24T08:00:00
+C13,Pruefung,2024-01-24T10:00:00,extra-spalte
+C13,Genehmigung,2024-01-25T09:00:00
+C14,Antrag eingegangen
+C14,Pruefung,2024-01-25T10:00:00
+C14,Genehmigung,2024-01-26T09:00:00

@@ -1,10 +1,10 @@
 # Process-Mining-Tool for Consulting
 
-Rekonstruiert aus einem Event-Log den **tatsächlich gelebten** Prozess und rechnet
-die Grundkennzahlen — also das, was in der Diagnosephase sonst von Hand aus
-Systemexporten zusammengesucht wird.
+Rekonstruiert aus einem Event-Log den **tatsächlich gelebten** Prozess, rechnet die
+Kennzahlen und markiert die Stellen, die erklärungsbedürftig sind — also das, was
+in der Diagnosephase sonst von Hand aus Systemexporten zusammengesucht wird.
 
-**Stand: Phase 1 (Grundgerüst) — fertig und getestet.**
+**Stand: Phase 1 + Phase 2 (Generalisierung) — fertig und getestet.**
 
 ## Schnellstart
 
@@ -25,18 +25,26 @@ Das Tool selbst braucht **keine externen Pakete** — nur die Standardbibliothek
 
 | Option | Wirkung |
 |---|---|
-| `input` | CSV mit `case_id, activity, timestamp` (Default: `tests/testdaten.csv`) |
+| `input` | CSV mit den Rollen case_id, activity, timestamp (Default: `tests/testdaten.csv`) |
 | `-o`, `--output-dir` | Zielordner für den Report (Default: `output/`) |
-| `--keep-duplicates` | exakte Duplikatzeilen als eigene Events behalten statt zu entfernen |
-| `--top N` | Anzahl der Übergänge im Report (Default: 10) |
+| `--map ROLLE=SPALTE` | Quellspalte für eine Rolle, mehrfach angebbar |
+| `--mapping-preset {default,xes}` | vorgefertigtes Mapping |
+| `--no-auto-map` | keine automatische Spaltenerkennung |
+| `--delimiter` | CSV-Trennzeichen (Default: aus der Kopfzeile erkannt) |
+| `--encoding` | Kodierung (Default: utf-8, sonst cp1252) |
+| `--keep-duplicates` | exakte Duplikatzeilen als eigene Events behalten |
+| `--top N` | Anzahl Übergänge/Varianten im Report (Default: 10) |
+| `--percentile P` | Perzentil für Wartezeit-Ausreißer (Default: 90) |
+| `--min-observations N` | ab wie vielen Beobachtungen eine Kante bewertet wird (Default: 5) |
+| `--rare-threshold A` | Anteil, unter dem eine Kante als seltener Pfad gilt (Default: 0.01) |
 | `-q`, `--quiet` | Report nur in Dateien schreiben, nicht auf die Konsole |
 
-Exitcodes: `0` Erfolg · `1` Log unbrauchbar (fehlt, leer, falsche Spalten) ·
-`2` DFG-Selbsttest fehlgeschlagen.
+Exitcodes: `0` Erfolg · `1` Log unbrauchbar · `2` Selbsttest fehlgeschlagen ·
+`3` Konfigurationsfehler.
 
 ## Eingabeformat
 
-CSV mit fester Spaltenstruktur (Reihenfolge egal, Namen nicht):
+Drei Rollen — `case_id`, `activity`, `timestamp`. **Wie die Spalten heißen, ist frei.**
 
 ```csv
 case_id,activity,timestamp
@@ -45,9 +53,30 @@ C1,Pruefung,2024-01-08T11:30:00
 ```
 
 Ein **Case** ist die nach `timestamp` aufsteigend sortierte Liste aller Events mit
-derselben `case_id`. Zeitstempel: ISO 8601 (auch mit Zeitzone oder `Z`) sowie
-`YYYY-MM-DD HH:MM[:SS]` und `DD.MM.YYYY HH:MM[:SS]`. Zeitzonenbehaftete Angaben
-werden nach UTC normalisiert, damit gemischte Logs vergleichbar bleiben.
+derselben `case_id`.
+
+**Spalten-Mapping.** Die Auflösung geht der Reihe nach: explizite Angabe →
+Preset → automatische Erkennung über bekannte Alias-Namen → Standardnamen. Das
+tatsächlich verwendete Mapping steht immer im Reportkopf, nichts passiert
+stillschweigend. Bei zwei plausiblen Kandidaten für dieselbe Rolle bricht das Tool
+ab, statt zu raten.
+
+```bash
+python -m src.main export.csv --mapping-preset xes
+python -m src.main export.csv --map case_id="Case ID" --map activity="concept:name"
+```
+
+Erkannt werden u. a. `case:concept:name` / `concept:name` / `time:timestamp` (XES),
+`Fallnummer`, `Aktivität`, `Zeitstempel`, `Vorgangsnummer`, `Schritt`, `Datum`.
+
+**Trennzeichen** (`,` `;` Tab `|`) und **Kodierung** (UTF-8, sonst cp1252) werden
+automatisch erkannt — ein Excel-Export mit Semikolon und deutschen Umlauten läuft
+ohne Zutun durch.
+
+**Zeitstempel:** ISO 8601 (auch mit Zeitzone oder `Z`) sowie `YYYY-MM-DD HH:MM[:SS]`
+und `DD.MM.YYYY HH:MM[:SS]`. Zeitzonen werden nach UTC normalisiert. Mehrdeutige
+Formate wie `03/04/2024` werden **abgelehnt** (V01), statt zwischen US- und
+EU-Lesart zu raten.
 
 ## Ausgabe
 
@@ -55,9 +84,14 @@ Nach `output/`:
 
 | Datei | Inhalt |
 |---|---|
-| `report.txt` | Lesbarer Gesamtreport: Mengengerüst, Selbsttest, Top-Übergänge, Start-/Endaktivitäten, Dauerverteilung, Cases im Detail, alle Validierungsbefunde |
-| `transitions.csv` | Kantenliste `from_activity, to_activity, count` — der DFG zur Weiterverarbeitung |
-| `cases.csv` | je Case: Eventanzahl, Start, Ende, Dauer in Sekunden |
+| `report.txt` | Gesamtreport: Mengengerüst, Selbsttests, Top-Übergänge, Start/Ende, Dauerverteilung, Varianten, Rework, Wartezeit-Ausreißer, seltene Pfade, Cases, Befunde |
+| `transitions.csv` | Kantenliste `from_activity, to_activity, count` |
+| `cases.csv` | je Case: Eventanzahl, Start, Ende, Dauer |
+| `variants.csv` | je Variante: Rang, Fallzahl, Anteil, Länge, Sequenz, Fälle |
+| `rework.csv` | je Aktivität: betroffene Fälle und Rücksprünge |
+| `waiting_times.csv` | je Kante: n, Min/Median/⌀/Max, Schwelle, Ausreißerzahl |
+| `waiting_time_outliers.csv` | jeder Ausreißer mit Case und Quellzeilen |
+| `rare_paths.csv` | seltene Kanten mit Fallabdeckung |
 | `validation_issues.csv` | jeder Befund mit Regel, Zeilennummer und Klartext |
 
 ## Validierungsregeln
@@ -66,31 +100,59 @@ Jede Meldung nennt die **physische Zeilennummer** der CSV-Datei.
 
 | Regel | Prüfung | Konsequenz |
 |---|---|---|
-| V01 | Zeitstempel parsebar | Zeile fällt aus der Analyse, wird ausgewiesen |
-| V02 | Events eines Case chronologisch | Zeile bleibt, wird umsortiert, Befund wird ausgewiesen |
-| V03 | `case_id` und `activity` nicht leer | Zeile fällt aus der Analyse, wird ausgewiesen |
-| V04 | exakte Duplikatzeilen | gezählt und gemeldet; entfernt (Default) oder behalten (`--keep-duplicates`) |
-| V05 | Cases mit nur einem Event | Case bleibt erhalten, wird separat gezählt |
+| V01 | Zeitstempel parsebar | Zeile fällt aus der Analyse |
+| V02 | Events eines Case chronologisch | Zeile bleibt, wird umsortiert |
+| V03 | `case_id` und `activity` nicht leer | Zeile fällt aus der Analyse |
+| V04 | exakte Duplikatzeilen | gezählt; entfernt (Default) oder behalten |
+| V05 | Cases mit nur einem Event | Case bleibt, wird separat gezählt |
+| V06 | Zeile hat die erwartete Spaltenanzahl | Zeile fällt aus der Analyse |
+| V07 | Aktivitätsnamen, die nur in der Schreibweise abweichen | Warnung, **keine** automatische Zusammenführung |
+| V08 | identische Zeitstempel innerhalb eines Case | Warnung: Reihenfolge ist nicht durch Daten belegt |
 
 Ungültige Zeilen werden **gesammelt und ausgewiesen, nie stillschweigend
 verworfen** — sonst verschwindet die Datenqualität aus dem Ergebnis.
 
-## Der DFG-Selbsttest
+## Analysen
 
-Der Directly-Follows-Graph zählt für jedes Paar direkt aufeinanderfolgender
-Aktivitäten: `DFG[(A, B)] += 1`. Er ist das automatisch erzeugte Prozessdiagramm.
+**Directly-Follows-Graph.** Für jedes Paar direkt aufeinanderfolgender
+Aktivitäten: `DFG[(A, B)] += 1`. Das ist das automatisch erzeugte Prozessdiagramm.
 
-Ein Case mit *n* Events hat genau *n−1* Übergänge. Über alle Cases summiert muss
-deshalb gelten:
+**Varianten.** Die Aktivitätsfolge jedes Case wird als Tupel gebildet; identische
+Folgen werden gruppiert und gezählt. Die häufigste ist der **Happy Path**. Ist eine
+weitere Variante gleich häufig, sagt der Report das ausdrücklich, statt eine
+willkürliche Auswahl als Ergebnis auszugeben.
+
+**Rework.** Eine Aktivität, die im selben Fall erneut vorkommt, ohne direkt
+hintereinander zu stehen. Direkte Wiederholungen (`A → A`) sind ausdrücklich
+**kein** Rework — sie sind ein Statuswechsel oder eine Doppelerfassung, keine Schleife.
+
+**Wartezeit-Ausreißer.** Pro Kante die Verteilung der Zeitdifferenzen, Ausreißer
+sind Werte über dem 90. Perzentil *dieser Kante*. Perzentil statt Durchschnitt,
+weil ein einzelner Extremfall den Durchschnitt so weit verzieht, dass er hinterher
+niemanden mehr als Ausreißer erkennt. Kanten mit weniger als 5 Beobachtungen
+werden als „nicht bewertbar" ausgewiesen, nicht als unauffällig: bei drei Werten
+ist das 90. Perzentil praktisch das Maximum, man würde per Konstruktion immer
+einen „Ausreißer" finden.
+
+**Seltene Pfade.** Kanten, die in weniger als 1 % der **Fälle** vorkommen —
+gemessen in Fällen, nicht in Häufigkeiten. Eine Kante, die in einem einzigen Fall
+fünfmal auftritt, ist ein Sonderweg dieses Falls und kein verbreiteter Pfad.
+Hinweis zur Arithmetik: unter 101 Fällen kann keine Kante die 1-%-Schwelle
+unterschreiten; der Report weist das aus, statt „kein Befund" unkommentiert zu lassen.
+
+## Selbsttests
+
+Zwei Abzählungen laufen bei **jedem** Lauf und brechen bei Abweichung mit
+Exitcode 2 ab:
 
 ```
 Summe aller Kantenhäufigkeiten == Anzahl gültiger Events − Anzahl Cases
+Summe der Variantenhäufigkeiten == Anzahl Cases   (jeder Case genau einmal)
 ```
 
-Geht die Rechnung nicht auf, ist ein Case falsch sortiert oder ein Event verloren
-gegangen. Der Check läuft bei **jedem** Lauf und bricht bei Abweichung mit
-Exitcode 2 ab — bewusst als `raise`, nicht als `assert`, weil `assert` unter
-`python -O` entfernt würde.
+Ein Case mit *n* Events hat genau *n−1* Übergänge — geht die Rechnung nicht auf,
+ist ein Case falsch sortiert oder ein Event verloren gegangen. Bewusst als `raise`,
+nicht als `assert`, weil `assert` unter `python -O` entfernt würde.
 
 ## Tests
 
@@ -98,22 +160,30 @@ Exitcode 2 ab — bewusst als `raise`, nicht als `assert`, weil `assert` unter
 python -m pytest
 ```
 
-75 Tests, Datengrundlage ist **ausschließlich** `tests/testdaten.csv`: eine kleine,
-handgeschriebene Datei mit bewusst eingebauten Fehlern und dokumentiertem
-Sollergebnis (siehe `tests/testdaten_README.md`).
+218 Tests. Datengrundlage der Auswertung ist **ausschließlich**
+`tests/testdaten.csv`: eine kleine, handgeschriebene Datei mit bewusst eingebauten
+Fehlern und vollständig dokumentiertem Sollergebnis (`tests/testdaten_README.md` —
+inklusive der von Hand nachgerechneten Perzentil-Schwellen).
 
 > Tests laufen nie gegen einen großen, echten Datensatz. Ändert sich eine volatile
 > Datei, ändert sich das Sollergebnis mit — der Test misst dann nichts mehr und
 > eine Test-Lücke bleibt unentdeckt.
+
+Für die generischen Regeln (Spaltenanzahl, Schreibweisen, Trennzeichen, Mapping)
+kommen zusätzlich winzige, im Test selbst geschriebene CSV-Schnipsel zum Einsatz.
+Die sind ebenso fest und handgeschrieben — sie prüfen die Regel als Regel, nicht
+nur das eine Beispiel aus der Referenzdatei.
 
 ## Projektstruktur
 
 ```
 ├── data/                       # Rohdaten (nicht versioniert)
 ├── src/
-│   ├── ingest.py               # Einlesen & Validierung V01–V05
-│   ├── discovery.py            # Directly-Follows-Graph + Selbsttest
-│   ├── metrics.py              # Case-Dauer, Events je Case, Verteilungen
+│   ├── mapping.py              # Spalten-Mapping, Presets, Auto-Erkennung
+│   ├── ingest.py               # Einlesen & Validierung V01–V08
+│   ├── discovery.py            # Directly-Follows-Graph, Varianten, Selbsttests
+│   ├── metrics.py              # Case-Dauer, Events je Case, Perzentile
+│   ├── anomalies.py            # Rework, Wartezeit-Ausreißer, seltene Pfade
 │   └── main.py                 # Orchestrierung, CLI, Report
 ├── tests/
 │   ├── testdaten.csv           # feste Referenzdatei
@@ -125,10 +195,8 @@ Sollergebnis (siehe `tests/testdaten_README.md`).
 
 ## Noch nicht enthalten
 
-Bewusst Phase 2 und 3 vorbehalten:
-
-- **Phase 2** — Spalten-Mapping statt fester Namen, XES-Import, Variantenerkennung
-  (Happy Path), Anomalien: Rework, Wartezeit-Ausreißer über dem 90. Perzentil,
-  seltene Pfade unter 1 % der Fälle
 - **Phase 3** — Prozesslandkarte mit graphviz, Kantendicke nach Häufigkeit,
   Ampel-Farbcodierung nach Wartezeit, Variantenvergleich gegen den Happy Path
+- **Phase 4** — Bedienung: Report soll sich ohne manuelles Öffnen zeigen, Eingabe
+  ohne zwingende Kommandozeilen-Angabe
+- **XES-Direktimport** über pm4py (aktuell nur CSV-Exporte im XES-Spaltenschema)

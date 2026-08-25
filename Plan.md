@@ -47,3 +47,6 @@ Phase 3 — Visueller Report
 Prozesslandkarte mit graphviz: Knoten = Aktivitäten, Kantendicke proportional zur Häufigkeit, Kantenbeschriftung mit Anzahl + Ø-Wartezeit
 Ampel-Farbcodierung pro Kante: grün (< Median), gelb (Median bis 90. Perzentil), rot (> 90. Perzentil) — genau die Logik, die du schon aus deinem Excel-Report kennst
 Variantenvergleich: Happy Path als Hauptgraph, die drei häufigsten Abweichungen daneben, mit Angabe welche Schritte zusätzlich oder fehlend sind
+
+Phase 4 - Optimierung der Nutzung
+Das Programm soll nach dieser Phase nahe zu Produktion ready sein und damit die nutzung angenehm mit einer kleinen UX entweder im Terminal oder irrgendwie anders mit einer https Seite. egal wie für den report soll man nichts manuell öffnen müssen und der input soll auch nicht zwangsläufig über --input erfolgen.

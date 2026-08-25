@@ -20,12 +20,15 @@ from src.discovery import (
 from src.ingest import Event
 
 ERWARTETER_DFG = {
-    ("Antrag eingegangen", "Pruefung"): 3,
-    ("Pruefung", "Genehmigung"): 3,
-    ("Pruefung", "Nachfrage"): 1,
-    ("Nachfrage", "Pruefung"): 1,
+    ("Pruefung", "Genehmigung"): 10,
+    ("Antrag eingegangen", "Pruefung"): 9,
+    ("Antrag eingegangen", "Genehmigung"): 2,
+    ("Nachfrage", "Pruefung"): 2,
+    ("Pruefung", "Nachfrage"): 2,
+    ("Antrag eingegangen", "pruefung"): 1,
     ("Genehmigung", "Auszahlung"): 1,
-    ("Antrag eingegangen", "Genehmigung"): 1,
+    ("Pruefung", "Pruefung"): 1,
+    ("pruefung", "Genehmigung"): 1,
 }
 
 
@@ -33,33 +36,40 @@ def test_dfg_entspricht_der_referenz(ingest):
     assert dict(build_dfg(ingest.cases)) == ERWARTETER_DFG
 
 
-def test_dfg_hat_sechs_kanten_mit_summe_zehn(ingest):
+def test_dfg_hat_neun_kanten_mit_summe_29(ingest):
     dfg = build_dfg(ingest.cases)
-    assert len(dfg) == 6
-    assert sum(dfg.values()) == 10
+    assert len(dfg) == 9
+    assert sum(dfg.values()) == 29
+
+
+def test_gross_kleinschreibung_erzeugt_getrennte_knoten(ingest):
+    """'pruefung' (C12) ist für den DFG ein anderer Schritt als 'Pruefung' — siehe V07."""
+    dfg = build_dfg(ingest.cases)
+    assert dfg[("Antrag eingegangen", "pruefung")] == 1
+    assert dfg[("Antrag eingegangen", "Pruefung")] == 9
 
 
 # --- Der Selbsttest ----------------------------------------------------------
 
 
 def test_selbsttest_besteht_auf_den_referenzdaten(ingest):
-    """15 gültige Events − 5 Cases = 10 Übergänge — muss exakt aufgehen."""
+    """43 gültige Events − 14 Cases = 29 Übergänge — muss exakt aufgehen."""
     dfg = build_dfg(ingest.cases)
     ergebnis = verify_dfg(dfg, ingest.cases)
     assert ergebnis.ok
-    assert ergebnis.total_events == 15
-    assert ergebnis.case_count == 5
-    assert ergebnis.expected_transitions == 10
-    assert ergebnis.actual_transitions == 10
+    assert ergebnis.total_events == 43
+    assert ergebnis.case_count == 14
+    assert ergebnis.expected_transitions == 29
+    assert ergebnis.actual_transitions == 29
 
 
 def test_selbsttest_besteht_auch_mit_duplikaten(ingest_mit_duplikaten):
-    """16 − 5 = 11: die Rechnung muss in beiden Betriebsarten aufgehen."""
+    """44 − 14 = 30: die Rechnung muss in beiden Betriebsarten aufgehen."""
     cases = ingest_mit_duplikaten.cases
     dfg = build_dfg(cases)
     ergebnis = verify_dfg(dfg, cases)
     assert ergebnis.ok
-    assert ergebnis.expected_transitions == 11
+    assert ergebnis.expected_transitions == 30
     assert dfg[("Genehmigung", "Genehmigung")] == 1
 
 
@@ -67,7 +77,7 @@ def test_erwartete_uebergaenge_ist_summe_n_minus_eins(ingest):
     assert expected_transition_count(ingest.cases) == sum(
         len(events) - 1 for events in ingest.cases.values()
     )
-    assert expected_transition_count(ingest.cases) == 10
+    assert expected_transition_count(ingest.cases) == 29
 
 
 def test_selbsttest_schlaegt_bei_verlorenem_event_an(ingest):
@@ -87,15 +97,15 @@ def test_selbsttest_schlaegt_bei_verlorener_kante_an(ingest):
 
     ergebnis = check_dfg(dfg, ingest.cases)
     assert not ergebnis.ok
-    assert ergebnis.actual_transitions == 9
-    assert ergebnis.expected_transitions == 10
+    assert ergebnis.actual_transitions == 28
+    assert ergebnis.expected_transitions == 29
     with pytest.raises(DfgCompletenessError):
         verify_dfg(dfg, ingest.cases)
 
 
 def test_selbsttest_schlaegt_bei_erfundener_kante_an(ingest):
     dfg = build_dfg(ingest.cases)
-    dfg[("Pruefung", "Pruefung")] += 1
+    dfg[("Pruefung", "Auszahlung")] += 1
     with pytest.raises(DfgCompletenessError):
         verify_dfg(dfg, ingest.cases)
 
@@ -124,23 +134,24 @@ def test_leeres_log_besteht_den_selbsttest():
 def test_top_transitions_sortiert_stabil(ingest):
     dfg = build_dfg(ingest.cases)
     top = top_transitions(dfg, limit=3)
-    assert [anzahl for _, anzahl in top] == [3, 3, 1]
-    # Gleichstand -> alphabetisch, damit der Report reproduzierbar ist
-    assert top[0][0] == ("Antrag eingegangen", "Pruefung")
-    assert top[1][0] == ("Pruefung", "Genehmigung")
+    assert [anzahl for _, anzahl in top] == [10, 9, 2]
+    assert top[0][0] == ("Pruefung", "Genehmigung")
+    assert top[1][0] == ("Antrag eingegangen", "Pruefung")
+    # Gleichstand bei 2 -> alphabetisch, damit der Report reproduzierbar ist
+    assert top[2][0] == ("Antrag eingegangen", "Genehmigung")
 
 
 def test_top_transitions_begrenzt_die_liste(ingest):
     dfg = build_dfg(ingest.cases)
     assert len(top_transitions(dfg, limit=2)) == 2
-    assert len(top_transitions(dfg, limit=10)) == 6  # nur 6 Kanten vorhanden
+    assert len(top_transitions(dfg, limit=50)) == 9  # nur 9 Kanten vorhanden
 
 
 def test_start_und_endaktivitaeten(ingest):
-    assert dict(start_activities(ingest.cases)) == {"Antrag eingegangen": 5}
+    assert dict(start_activities(ingest.cases)) == {"Antrag eingegangen": 13, "Pruefung": 1}
     assert dict(end_activities(ingest.cases)) == {
+        "Genehmigung": 12,
         "Auszahlung": 1,
-        "Genehmigung": 3,
         "Antrag eingegangen": 1,
     }
 

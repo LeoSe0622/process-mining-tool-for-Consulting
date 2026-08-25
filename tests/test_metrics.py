@@ -13,6 +13,20 @@ ERWARTETE_DAUERN = {
     "C3": 88_200,  # 1d 0h 30m
     "C4": 101_700,  # 1d 4h 15m
     "C5": 0,  # Einzelevent
+    "C6": 90_000,  # 1d 1h
+    "C7": 93_600,  # 1d 2h
+    "C8": 90_000,
+    "C9": 352_800,  # 4d 2h
+    "C10": 694_800,  # 8d 1h — längster Fall
+    "C11": 90_000,
+    "C12": 90_000,
+    "C13": 90_000,
+    "C14": 82_800,  # 23h
+}
+
+ERWARTETE_EVENTZAHLEN = {
+    "C1": 4, "C2": 5, "C3": 3, "C4": 2, "C5": 1, "C6": 3, "C7": 3,
+    "C8": 4, "C9": 5, "C10": 3, "C11": 3, "C12": 3, "C13": 2, "C14": 2,
 }
 
 
@@ -24,15 +38,9 @@ def test_dauer_je_case(ingest):
 
 def test_events_je_case(ingest):
     metrics = compute_metrics(ingest.cases)
-    assert {case.case_id: case.event_count for case in metrics.cases} == {
-        "C1": 4,
-        "C2": 5,
-        "C3": 3,
-        "C4": 2,
-        "C5": 1,
-    }
-    assert metrics.total_events == 15
-    assert metrics.case_count == 5
+    assert {case.case_id: case.event_count for case in metrics.cases} == ERWARTETE_EVENTZAHLEN
+    assert metrics.total_events == 43
+    assert metrics.case_count == 14
 
 
 def test_dauer_nutzt_ersten_und_letzten_zeitstempel_nach_sortierung(ingest):
@@ -46,24 +54,25 @@ def test_dauer_nutzt_ersten_und_letzten_zeitstempel_nach_sortierung(ingest):
 
 def test_verteilung_der_case_dauer(ingest):
     dauer = compute_metrics(ingest.cases).duration_seconds
-    assert dauer.count == 5
+    assert dauer.count == 14
     assert dauer.minimum == 0
-    assert dauer.maximum == 259_200
-    assert dauer.median == 101_700
-    assert dauer.mean == pytest.approx(123_840.0)
+    assert dauer.maximum == 694_800
+    assert dauer.median == 90_000
+    assert dauer.mean == pytest.approx(163_800.0)
+    assert sum(ERWARTETE_DAUERN.values()) == 2_293_200
 
 
 def test_verteilung_der_event_anzahl(ingest):
     events = compute_metrics(ingest.cases).event_count
     assert (events.minimum, events.maximum, events.median) == (1, 5, 3)
-    assert events.mean == pytest.approx(3.0)
+    assert events.mean == pytest.approx(43 / 14)
 
 
 def test_verteilung_mit_duplikaten(ingest_mit_duplikaten):
     metrics = compute_metrics(ingest_mit_duplikaten.cases)
-    assert metrics.total_events == 16
-    assert metrics.event_count.median == 4
-    assert metrics.event_count.mean == pytest.approx(3.2)
+    assert metrics.total_events == 44
+    assert metrics.event_count.median == 3
+    assert metrics.event_count.mean == pytest.approx(44 / 14)
     # Ein Duplikat bringt keinen neuen Zeitpunkt -> Dauern bleiben unverändert
     assert {case.case_id: case.duration_seconds for case in metrics.cases} == pytest.approx(
         ERWARTETE_DAUERN
@@ -93,11 +102,15 @@ def test_compute_metrics_ohne_cases():
         (0, "0m"),
         (45, "45s"),
         (1_800, "30m"),
+        (82_800, "23h 0m"),
         (88_200, "1d 0h 30m"),
+        (90_000, "1d 1h 0m"),
         (101_700, "1d 4h 15m"),
+        (163_800, "1d 21h 30m"),
         (170_100, "1d 23h 15m"),
         (259_200, "3d 0h 0m"),
-        (123_840, "1d 10h 24m"),
+        (352_800, "4d 2h 0m"),
+        (694_800, "8d 1h 0m"),
     ],
 )
 def test_format_duration(sekunden, erwartet):
