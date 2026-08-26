@@ -50,7 +50,66 @@ braucht keine Fremdpakete. Kein Graphviz, nichts systemweit.
 
 ---
 
-## 2. Der erste Lauf (Testdaten)
+## 2. Zwei Wege — welchen nehmen?
+
+Es gibt zwei Einstiegspunkte, die **dieselbe** Analyse ausführen und dieselben
+Dateien in `output\` schreiben:
+
+| | Befehl | Wann |
+|---|---|---|
+| **Weboberfläche** | `python -m src.webapp` | Normalfall: ansehen, durchklicken, herunterladen |
+| **Kommandozeile** | `python -m src.main …` | Automatisierung, Skripte, alle Feineinstellungen |
+
+Wenn Sie unsicher sind: nehmen Sie die Weboberfläche.
+
+---
+
+## 2a. Weboberfläche (empfohlen)
+
+```powershell
+.venv\Scripts\python.exe -m src.webapp
+```
+
+Der Browser öffnet sich automatisch. Im Terminal steht:
+
+```
+Process-Mining-Tool — lokale Weboberfläche
+  Adresse      : http://127.0.0.1:8420/
+  Ergebnisse   : ...\output
+  Beenden      : Strg+C
+```
+
+**So bedienen Sie sie:**
+
+1. Im Textfeld steht bereits die Beispieldatei — für den ersten Versuch einfach
+   auf **Analysieren** klicken.
+2. Für ein eigenes Log den Pfad eintippen, z. B. `data\mein_log.csv`.
+   Relative Pfade zählen ab dem Projektordner.
+3. Die Ergebnisseite zeigt alles auf einmal: Kennzahlen, beide Prozessbilder,
+   alle Tabellen und Download-Links für jede erzeugte Datei.
+4. Über **„← Neue Datei analysieren"** geht es zurück zum Eingabefeld. Der Server
+   läuft weiter — Sie können beliebig viele Logs nacheinander auswerten.
+
+**Beenden:** im Terminalfenster **Strg+C** drücken. Solange der Server läuft, ist
+das Fenster belegt.
+
+Nützliche Zusätze:
+
+```powershell
+.venv\Scripts\python.exe -m src.webapp --port 9000     # anderer Port
+.venv\Scripts\python.exe -m src.webapp --no-browser    # Browser nicht öffnen
+```
+
+> **„Port 8420 ist bereits belegt"** heißt fast immer: der Server läuft schon in
+> einem anderen Fenster. Entweder dort weiterarbeiten oder mit `--port 8421`
+> einen zweiten starten.
+
+Der Server ist nur über `127.0.0.1` erreichbar — es verlässt nichts Ihren Rechner,
+und niemand im Netzwerk kann darauf zugreifen.
+
+---
+
+## 2b. Kommandozeile
 
 ```powershell
 .venv\Scripts\python.exe -m src.main
@@ -117,6 +176,8 @@ Fallnummer;Aktivität;Zeitstempel
 ```
 
 ### 3.3 Starten
+
+In der Weboberfläche: Pfad ins Textfeld, **Analysieren**. Auf der Kommandozeile:
 
 ```powershell
 .venv\Scripts\python.exe -m src.main data\mein_log.csv
@@ -285,6 +346,11 @@ Das Tool meldet Probleme im Klartext und sagt dazu, was zu tun ist.
 | `Pflichtspalten fehlen` | `--map` zeigt auf eine Spalte, die es nicht gibt | Schreibweise in der Kopfzeile vergleichen |
 | `... weder als utf-8-sig noch als cp1252 lesbar` | Exotische Kodierung | `--encoding` mit dem richtigen Wert setzen |
 | `FEHLER im Selbsttest` | Interner Fehler in der Berechnung | Sollte nie auftreten — bitte melden, die Meldung nennt die Differenz |
+| `Port 8420 ist bereits belegt` | Server läuft schon in einem anderen Fenster | Dort weiterarbeiten oder `--port 8421` |
+
+In der **Weboberfläche** erscheinen dieselben Fehler als verständlicher Kasten auf
+der Seite — nie als Python-Traceback im Browser. Das Eingabefeld bleibt daneben
+stehen, Sie können den Pfad also direkt korrigieren.
 
 **Exitcodes** (für Skripte): `0` Erfolg · `1` Log unbrauchbar · `2` Selbsttest
 fehlgeschlagen · `3` Konfigurationsfehler.
@@ -305,7 +371,7 @@ Nach jeder Änderung am Code sinnvoll:
 .venv\Scripts\python.exe -m pytest
 ```
 
-Erwartet: `293 passed`. Die Tests laufen ausschließlich gegen die feste
+Erwartet: `328 passed`. Die Tests laufen ausschließlich gegen die feste
 Referenzdatei `tests\testdaten.csv`, deren Sollergebnis in
 `tests\testdaten_README.md` von Hand nachgerechnet dokumentiert ist — nie gegen
 ein echtes, sich änderndes Log.
@@ -319,7 +385,10 @@ ein echtes, sich änderndes Log.
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# Analysieren
+# Weboberfläche — der bequeme Weg (Beenden: Strg+C)
+.venv\Scripts\python.exe -m src.webapp
+
+# Kommandozeile
 .venv\Scripts\python.exe -m src.main data\mein_log.csv
 
 # Ergebnis ansehen

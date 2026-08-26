@@ -5,7 +5,7 @@ Kennzahlen, markiert die Stellen, die erklärungsbedürftig sind, und zeichnet d
 eine Prozesslandkarte — also das, was in der Diagnosephase sonst von Hand aus
 Systemexporten zusammengesucht wird.
 
-**Stand: Phase 1–3 vollständig — fertig und getestet.**
+**Stand: Phase 1–4 vollständig — fertig und getestet.**
 
 ## Schnellstart
 
@@ -14,10 +14,21 @@ python -m venv .venv
 .venv\Scripts\activate            # Windows;  Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 
-python -m src.main                          # Demo-Lauf gegen tests/testdaten.csv
-python -m src.main data/mein_log.csv        # eigenes Log
+python -m src.webapp                        # Weboberfläche (öffnet den Browser)
+python -m src.main                          # Kommandozeile, Demo gegen tests/testdaten.csv
+python -m src.main data/mein_log.csv        # Kommandozeile, eigenes Log
 python -m pytest                            # Tests
 ```
+
+Zwei gleichwertige Einstiegspunkte auf **derselben** Pipeline:
+
+| | Aufruf | wofür |
+|---|---|---|
+| **Weboberfläche** | `python -m src.webapp` | Pfad eintippen, alles auf einer Seite ansehen |
+| **Kommandozeile** | `python -m src.main …` | Skripte, Automatisierung, alle Stellschrauben |
+
+Beide schreiben dieselben Dateien nach `output/` — die Weboberfläche zeigt sie
+zusätzlich im Browser an.
 
 **Das Tool hat keine Laufzeit-Abhängigkeiten.** Alles läuft auf der
 Standardbibliothek — auch die Bilder. DOT und SVG sind Textformate, die das Tool
@@ -158,6 +169,38 @@ fünfmal auftritt, ist ein Sonderweg dieses Falls und kein verbreiteter Pfad.
 Hinweis zur Arithmetik: unter 101 Fällen kann keine Kante die 1-%-Schwelle
 unterschreiten; der Report weist das aus, statt „kein Befund" unkommentiert zu lassen.
 
+## Weboberfläche
+
+```bash
+python -m src.webapp                    # Port 8420, öffnet den Browser
+python -m src.webapp --port 9000        # anderer Port
+python -m src.webapp --no-browser       # ohne Browser zu öffnen
+```
+
+Der Server lauscht ausschließlich auf `127.0.0.1` — nichts verlässt den Rechner,
+und niemand im Netzwerk kann darauf zugreifen. Er läuft, bis Sie ihn mit **Strg+C**
+beenden; mehrere Analysen nacheinander sind ohne Neustart möglich.
+
+| Route | Zweck |
+|---|---|
+| `/` | Eingabefeld für den Pfad zur CSV |
+| `/analyze?path=…` | führt die Analyse aus und zeigt alles auf einer Seite |
+| `/download/<datei>` | liefert eine Datei aus `output/` |
+
+Die Ergebnisseite enthält Mengengerüst, Selbsttest, Übergänge, Varianten, Rework,
+Wartezeit-Ausreißer, seltene Pfade, Fälle und Validierungsbefunde als Tabellen —
+dieselben Zahlen wie `report.txt` — dazu **beide Prozessbilder direkt eingebettet**
+und Download-Links für jede erzeugte Datei.
+
+**Sicherheit:** `/download/` liefert nur Dateien, die tatsächlich in `output/`
+liegen. Der Dateiname wird zuerst dekodiert, dann auf Pfadtrenner und `..` geprüft
+und muss anschließend exakt in der Liste der vorhandenen Dateien stehen — eine
+Whitelist, kein Filter. Ein Ausbruch aus dem Ordner ist damit auch über kodierte
+Zeichen nicht möglich.
+
+Bedienfehler (Pfad existiert nicht, Spalten nicht erkannt) erscheinen als
+verständliche Meldung auf derselben Seite, nie als Python-Traceback.
+
 ## Visueller Report
 
 **Prozesslandkarte** (`prozesslandkarte.svg`). Knoten sind Aktivitäten, Kanten die
@@ -213,7 +256,7 @@ nicht als `assert`, weil `assert` unter `python -O` entfernt würde.
 python -m pytest
 ```
 
-293 Tests. Datengrundlage der Auswertung ist **ausschließlich**
+328 Tests. Datengrundlage der Auswertung ist **ausschließlich**
 `tests/testdaten.csv`: eine kleine, handgeschriebene Datei mit bewusst eingebauten
 Fehlern und vollständig dokumentiertem Sollergebnis (`tests/testdaten_README.md` —
 inklusive der von Hand nachgerechneten Perzentil-Schwellen).
@@ -247,7 +290,8 @@ die erwarteten Farben. Ein Test stellt zusätzlich sicher, dass das Paket
 │   ├── graphmodel.py           # neutrales Graphmodell (Knoten, Kanten, Cluster)
 │   ├── dotexport.py            # Modell -> DOT-Quelltext
 │   ├── svgexport.py            # Modell -> SVG, inkl. eigenem Layout
-│   └── main.py                 # Orchestrierung, CLI, Report
+│   ├── main.py                 # Orchestrierung, CLI, Report
+│   └── webapp.py               # lokale Weboberfläche (http.server)
 ├── tests/
 │   ├── testdaten.csv           # feste Referenzdatei
 │   ├── testdaten_README.md     # Zeilenprotokoll + Sollergebnis
@@ -258,6 +302,6 @@ die erwarteten Farben. Ein Test stellt zusätzlich sicher, dass das Paket
 
 ## Noch nicht enthalten
 
-- **Phase 4** — Bedienung: Report soll sich ohne manuelles Öffnen zeigen, Eingabe
-  ohne zwingende Kommandozeilen-Angabe
 - **XES-Direktimport** über pm4py (aktuell nur CSV-Exporte im XES-Spaltenschema)
+- Datei-Upload per Drag & Drop in der Weboberfläche (aktuell wird ein Pfad
+  eingetippt — das Tool läuft lokal und liest direkt vom Dateisystem)

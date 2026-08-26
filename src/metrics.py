@@ -131,6 +131,17 @@ def compute_metrics(cases: Mapping[str, Sequence[Event]]) -> LogMetrics:
     )
 
 
+def format_number(wert: float, stellen: int = 1) -> str:
+    """Zahl in deutscher Schreibweise: Punkt als Tausender-, Komma als Dezimaltrenner.
+
+    Liegt hier und nicht im Report, weil Textreport und Weboberfläche dieselben
+    Zahlen zeigen müssen — zwei Formatierer wären zwei Gelegenheiten für
+    Abweichungen.
+    """
+    text = f"{wert:,.{stellen}f}"
+    return text.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+
+
 def format_duration(seconds: float) -> str:
     """Sekunden als lesbare Dauer, z. B. ``1d 23h 15m``, ``1m 30s`` oder ``0m``.
 

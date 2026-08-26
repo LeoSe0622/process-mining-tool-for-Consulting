@@ -54,7 +54,13 @@ from src.discovery import (
 )
 from src.ingest import RULE_DESCRIPTIONS, EventLogError, IngestResult, load_event_log
 from src.mapping import ColumnMapping, MappingError, PRESETS, parse_map_arguments
-from src.metrics import LogMetrics, Summary, compute_metrics, format_duration
+from src.metrics import (
+    LogMetrics,
+    Summary,
+    compute_metrics,
+    format_duration,
+    format_number,
+)
 from src.visualize import write_visuals
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -92,6 +98,7 @@ class RunResult:
 
     report: str
     files: dict[str, Path]
+    analysis: "Analysis"
     warnings: list[str] = field(default_factory=list)
 
 
@@ -220,14 +227,14 @@ def build_report(analysis: Analysis, created_at: datetime | None = None) -> str:
 
     zeilen += [
         "",
-        f"8. WARTEZEIT-AUSREISSER (über dem {_zahl(config.percentile, 0)}. Perzentil je Kante)",
+        f"8. WARTEZEIT-AUSREISSER (über dem {format_number(config.percentile, 0)}. Perzentil je Kante)",
         DUENN,
     ]
     zeilen += _wartezeit_block(analysis.waiting, config)
 
     zeilen += [
         "",
-        f"9. SELTENE PFADE (Kanten in unter {_zahl(config.rare_threshold * 100)} % der Fälle)",
+        f"9. SELTENE PFADE (Kanten in unter {format_number(config.rare_threshold * 100)} % der Fälle)",
         DUENN,
     ]
     zeilen += _seltene_pfade_block(analysis.rare, analysis, config)
@@ -253,7 +260,7 @@ def _uebergangs_block(dfg: Counter, top: int) -> list[str]:
     for rang, ((a, b), anzahl) in enumerate(paare, start=1):
         anteil = anzahl / summe * 100 if summe else 0.0
         zeilen.append(
-            f"  {rang:<4}{a + ' → ' + b:<{breite}}  {anzahl:>7}  {_zahl(anteil) + '%':>7}"
+            f"  {rang:<4}{a + ' → ' + b:<{breite}}  {anzahl:>7}  {format_number(anteil) + '%':>7}"
         )
     zeilen.append("")
     zeilen.append(f"  verschiedene Kanten: {len(dfg)} | Summe aller Häufigkeiten: {summe}")
@@ -271,7 +278,7 @@ def _varianten_block(analyse_ergebnis: VariantAnalysis, top: int) -> list[str]:
         "",
         f"  Happy Path — häufigste Variante, {happy.count} von "
         f"{analyse_ergebnis.case_count} Fällen "
-        f"({_zahl(analyse_ergebnis.share(happy) * 100)} %):",
+        f"({format_number(analyse_ergebnis.share(happy) * 100)} %):",
         f"    {happy.as_text()}",
     ]
     if analyse_ergebnis.happy_path_is_tied:
@@ -284,7 +291,7 @@ def _varianten_block(analyse_ergebnis: VariantAnalysis, top: int) -> list[str]:
     for rang, variante in enumerate(analyse_ergebnis.variants[:top], start=1):
         anteil = analyse_ergebnis.share(variante) * 100
         zeilen.append(
-            f"  {rang:<4}{variante.count:>6}  {_zahl(anteil) + '%':>7}  "
+            f"  {rang:<4}{variante.count:>6}  {format_number(anteil) + '%':>7}  "
             f"{variante.length:>5}  {variante.as_text()}"
         )
     if analyse_ergebnis.variant_count > top:
@@ -296,7 +303,7 @@ def _varianten_block(analyse_ergebnis: VariantAnalysis, top: int) -> list[str]:
     zeilen += [
         "",
         f"  Die häufigsten {spitze} Varianten decken "
-        f"{_zahl(analyse_ergebnis.coverage(spitze) * 100)} % aller Fälle ab.",
+        f"{format_number(analyse_ergebnis.coverage(spitze) * 100)} % aller Fälle ab.",
     ]
     return zeilen
 
@@ -321,7 +328,7 @@ def _rework_block(befunde: list[ReworkFinding], case_count: int) -> list[str]:
         faelle = ", ".join(befund.cases)
         zeilen.append(
             f"  {befund.activity:<{breite}}  {befund.case_count:>6}  "
-            f"{_zahl(anteil) + '%':>7}  {befund.repetitions:>11}  {faelle}"
+            f"{format_number(anteil) + '%':>7}  {befund.repetitions:>11}  {faelle}"
         )
     return zeilen
 
@@ -385,7 +392,7 @@ def _seltene_pfade_block(
             a, b = pfad.transition
             zeilen.append(
                 f"  {a + ' → ' + b:<{breite}}  {pfad.case_count:>6}  "
-                f"{_zahl(pfad.share * 100) + '%':>7}  {pfad.occurrences:>9}"
+                f"{format_number(pfad.share * 100) + '%':>7}  {pfad.occurrences:>9}"
             )
         return zeilen
 
@@ -395,10 +402,10 @@ def _seltene_pfade_block(
         (a, b), faelle, gesamt = seltenste
         zeilen.append(
             f"  Zum Vergleich: die seltenste Kante ({a} → {b}) kommt in "
-            f"{faelle} von {gesamt} Fällen vor ({_zahl(faelle / gesamt * 100)} %)."
+            f"{faelle} von {gesamt} Fällen vor ({format_number(faelle / gesamt * 100)} %)."
         )
         zeilen.append(
-            f"  Bei {gesamt} Fällen liegt die {_zahl(config.rare_threshold * 100)}-%-Schwelle "
+            f"  Bei {gesamt} Fällen liegt die {format_number(config.rare_threshold * 100)}-%-Schwelle "
             f"unter einem einzelnen Fall — sie greift erst ab "
             f"{_mindestfaelle(config.rare_threshold)} Fällen."
         )
@@ -451,12 +458,6 @@ def _befund_block(ingest: IngestResult) -> list[str]:
     return zeilen
 
 
-def _zahl(wert: float, stellen: int = 1) -> str:
-    """Zahl in deutscher Schreibweise: Punkt als Tausender-, Komma als Dezimaltrenner."""
-    text = f"{wert:,.{stellen}f}"
-    return text.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
-
-
 def _verteilungs_block(dauer: Summary | None, events: Summary | None) -> list[str]:
     if dauer is None or events is None:
         return ["  (keine Cases vorhanden)"]
@@ -467,8 +468,8 @@ def _verteilungs_block(dauer: Summary | None, events: Summary | None) -> list[st
         ("Median", dauer.median, events.median),
         ("Durchschnitt", dauer.mean, events.mean),
     ):
-        lesbar = f"{format_duration(wert_d)} ({_zahl(wert_d, 0)} s)"
-        zeilen.append(f"  {label:<14}{lesbar:>26}  {_zahl(wert_e):>16}")
+        lesbar = f"{format_duration(wert_d)} ({format_number(wert_d, 0)} s)"
+        zeilen.append(f"  {label:<14}{lesbar:>26}  {format_number(wert_e):>16}")
     return zeilen
 
 
@@ -639,7 +640,9 @@ def run(
         )
         dateien.update(bilder)
 
-    return RunResult(report=report_text, files=dateien, warnings=warnungen)
+    return RunResult(
+        report=report_text, files=dateien, analysis=analysis, warnings=warnungen
+    )
 
 
 # --------------------------------------------------------------------------
