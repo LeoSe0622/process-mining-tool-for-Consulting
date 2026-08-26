@@ -96,6 +96,32 @@ class Placed:
         return self.y + self.height / 2
 
 
+MAX_CAPTION_WIDTH = 260.0
+
+
+def umbrechen(text: str, max_breite: float, font_size: float = CAPTION_FONT_SIZE) -> list[str]:
+    """Bricht eine Beschriftungszeile an Wortgrenzen um.
+
+    Ohne Umbruch bestimmt die längste Beschriftung die Spaltenbreite — eine
+    einzige lange Zeile zöge das ganze Bild in die Breite, bis der Inhalt beim
+    Einpassen zu einem Strich zusammenschrumpft.
+    """
+    if text_width(text, font_size) <= max_breite:
+        return [text]
+    zeilen: list[str] = []
+    aktuell = ""
+    for wort in text.split(" "):
+        kandidat = f"{aktuell} {wort}".strip()
+        if aktuell and text_width(kandidat, font_size) > max_breite:
+            zeilen.append(aktuell)
+            aktuell = wort
+        else:
+            aktuell = kandidat
+    if aktuell:
+        zeilen.append(aktuell)
+    return zeilen
+
+
 def measure(node: Node) -> tuple[float, float]:
     """Kastengröße aus der Beschriftung schätzen."""
     zeilen = node.lines
@@ -549,8 +575,15 @@ def _render_clusters(graph: Graph) -> Canvas:
         for eintrag in platziert.values():  # innerhalb des Clusters zentrieren
             eintrag.x = x + CLUSTER_PAD + (inhalt_breite - eintrag.width) / 2
 
-        beschriftung = cluster.caption_lines
         rahmen_breite = inhalt_breite + 2 * CLUSTER_PAD
+        # Umbruch an der Spaltenbreite: so kann keine Beschriftung die Spalte
+        # aufblähen, egal wie lang sie ist.
+        umbruch_breite = max(rahmen_breite, MAX_CAPTION_WIDTH)
+        beschriftung = [
+            teil
+            for zeile in cluster.caption_lines
+            for teil in umbrechen(zeile, umbruch_breite)
+        ]
         rahmen_hoehe = inhalt_hoehe + CLUSTER_PAD
         canvas.rechteck(
             x, 0.0, rahmen_breite, rahmen_hoehe, "#ffffff", cluster.color, cluster.penwidth, 9

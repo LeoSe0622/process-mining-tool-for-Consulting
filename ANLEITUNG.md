@@ -79,16 +79,33 @@ Process-Mining-Tool — lokale Weboberfläche
   Beenden      : Strg+C
 ```
 
-**So bedienen Sie sie:**
+**So bedienen Sie sie — zwei Wege:**
+
+**A) Datei hineinziehen (am bequemsten)**
+
+1. Die CSV aus dem Explorer — aus **irgendeinem** Ordner — auf die gestrichelte
+   Fläche **„Datei hierher ziehen"** ziehen und loslassen.
+   Alternativ auf die Fläche klicken und die Datei im Dialog auswählen.
+2. Die Analyse startet sofort, die Ergebnisseite erscheint von selbst.
+
+Erlaubt sind `.csv`, `.log`, `.tsv`, `.txt` bis 64 MB. Ihre Originaldatei wird
+nicht verändert und nicht verschoben — der Server legt nur für die Dauer der
+Sitzung eine Arbeitskopie an und räumt sie beim Beenden weg.
+
+**B) Pfad eintippen**
 
 1. Im Textfeld steht bereits die Beispieldatei — für den ersten Versuch einfach
    auf **Analysieren** klicken.
 2. Für ein eigenes Log den Pfad eintippen, z. B. `data\mein_log.csv`.
    Relative Pfade zählen ab dem Projektordner.
-3. Die Ergebnisseite zeigt alles auf einmal: Kennzahlen, beide Prozessbilder,
-   alle Tabellen und Download-Links für jede erzeugte Datei.
-4. Über **„← Neue Datei analysieren"** geht es zurück zum Eingabefeld. Der Server
-   läuft weiter — Sie können beliebig viele Logs nacheinander auswerten.
+
+Dieser Weg funktioniert auch ohne JavaScript und hat keine Größenbegrenzung —
+für sehr große Logs ist er der richtige.
+
+**In beiden Fällen** zeigt die Ergebnisseite alles auf einmal: Kennzahlen, beide
+Prozessbilder, alle Tabellen und Download-Links für jede erzeugte Datei. Über
+**„← Neue Datei analysieren"** geht es zurück; der Server läuft weiter, Sie können
+beliebig viele Logs nacheinander auswerten.
 
 **Beenden:** im Terminalfenster **Strg+C** drücken. Solange der Server läuft, ist
 das Fenster belegt.
@@ -135,8 +152,12 @@ bleiben Sie einfach beim direkten Aufruf oben — der umgeht das Problem.
 
 ### 3.1 Wohin mit der Datei
 
-Legen Sie Ihre CSV in den Ordner `data\`. Der ist dafür da und wird **nicht**
-mit ins Git-Repository übernommen — echte Prozessdaten bleiben lokal.
+Wenn Sie die Weboberfläche nutzen: **nirgendwohin.** Ziehen Sie die Datei direkt
+aus ihrem Ordner auf die Ablagefläche — sie darf liegenbleiben, wo sie liegt.
+
+Für die Kommandozeile (oder wenn Sie das Log dauerhaft im Projekt haben wollen)
+legen Sie Ihre CSV in den Ordner `data\`. Der ist dafür da und wird **nicht** mit
+ins Git-Repository übernommen — echte Prozessdaten bleiben lokal.
 
 ```
 data\mein_log.csv
@@ -347,6 +368,8 @@ Das Tool meldet Probleme im Klartext und sagt dazu, was zu tun ist.
 | `... weder als utf-8-sig noch als cp1252 lesbar` | Exotische Kodierung | `--encoding` mit dem richtigen Wert setzen |
 | `FEHLER im Selbsttest` | Interner Fehler in der Berechnung | Sollte nie auftreten — bitte melden, die Meldung nennt die Differenz |
 | `Port 8420 ist bereits belegt` | Server läuft schon in einem anderen Fenster | Dort weiterarbeiten oder `--port 8421` |
+| `Dieser Dateityp wird nicht unterstützt` | Hineingezogene Datei hat eine andere Endung | Nur `.csv`, `.log`, `.tsv`, `.txt` — sonst über das Pfadfeld |
+| `Die Datei ist zu groß` | Hineingezogene Datei über 64 MB | Über das Pfadfeld analysieren, das hat keine Grenze |
 
 In der **Weboberfläche** erscheinen dieselben Fehler als verständlicher Kasten auf
 der Seite — nie als Python-Traceback im Browser. Das Eingabefeld bleibt daneben
@@ -371,7 +394,7 @@ Nach jeder Änderung am Code sinnvoll:
 .venv\Scripts\python.exe -m pytest
 ```
 
-Erwartet: `328 passed`. Die Tests laufen ausschließlich gegen die feste
+Erwartet: `366 passed`. Die Tests laufen ausschließlich gegen die feste
 Referenzdatei `tests\testdaten.csv`, deren Sollergebnis in
 `tests\testdaten_README.md` von Hand nachgerechnet dokumentiert ist — nie gegen
 ein echtes, sich änderndes Log.

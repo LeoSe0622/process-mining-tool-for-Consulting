@@ -302,6 +302,13 @@ def _variante_als_cluster(
     return cluster
 
 
+# Wie viele Fall-IDs unter einer Variante genannt werden. Bei einem echten Log
+# folgen dem Happy Path schnell mehrere hundert Fälle; eine vollständige Liste
+# würde die Beschriftung tausende Pixel breit machen und das ganze Bild
+# flachdrücken. Die komplette Zuordnung steht in variants.csv.
+MAX_GENANNTE_FAELLE = 6
+
+
 def _cluster_caption(
     index: int, variante: Variant, varianten, fehlende: list[str], ist_happy: bool
 ) -> str:
@@ -310,11 +317,19 @@ def _cluster_caption(
     faelle_wort = "Fall" if variante.count == 1 else "Fälle"
     zeilen = [
         f"{kopf} — {variante.count} {faelle_wort} ({anteil:.1f} %)".replace(".", ","),
-        f"{faelle_wort}: {', '.join(variante.cases)}",
+        f"{faelle_wort}: {_fallliste(variante.cases)}",
     ]
     if fehlende:
         zeilen.append(f"fehlt: {', '.join(fehlende)}")
     return "\n".join(zeilen)
+
+
+def _fallliste(cases: tuple[str, ...]) -> str:
+    """Nennt die ersten Fälle und verweist auf den Rest."""
+    if len(cases) <= MAX_GENANNTE_FAELLE:
+        return ", ".join(cases)
+    gezeigt = ", ".join(cases[:MAX_GENANNTE_FAELLE])
+    return f"{gezeigt} … und {len(cases) - MAX_GENANNTE_FAELLE} weitere"
 
 
 def zusaetzliche_schritte(

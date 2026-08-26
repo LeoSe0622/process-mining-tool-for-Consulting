@@ -15,11 +15,20 @@ import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
 
-from src.webapp import DEFAULT_PORT, create_server, main, serve_in_thread
+from src.webapp import (
+    DEFAULT_PORT,
+    ERLAUBTE_ENDUNGEN,
+    MAX_UPLOAD_BYTES,
+    create_server,
+    main,
+    serve_in_thread,
+    sicherer_dateiname,
+)
 
 ERWARTETE_DATEIEN = {
     "report.txt",
@@ -314,6 +323,219 @@ def test_download_nur_aus_dem_ausgabeordner(server, ergebnisseite, output_dir):
     assert status == 200 and "report.txt" in vorhanden
     status, _ = hole_roh(server.server_address[1], "/download/main.py")
     assert status == 404 and "main.py" not in vorhanden
+
+
+# --- Drag & Drop: Hochladen --------------------------------------------------
+
+
+def lade_hoch(basis: str, name: str, daten: bytes) -> tuple[int, str]:
+    """Schickt einen Dateiinhalt an /upload — genau wie das Skript im Browser."""
+    anfrage = urllib.request.Request(
+        basis + "/upload?name=" + urllib.parse.quote(name),
+        data=daten,
+        headers={"Content-Type": "application/octet-stream"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(anfrage) as antwort:
+            return antwort.status, antwort.read().decode("utf-8")
+    except urllib.error.HTTPError as fehler:
+        return fehler.code, fehler.read().decode("utf-8")
+
+
+def test_startseite_bietet_die_ablageflaeche(basis):
+    _status, seite, _ = hole(basis, "/")
+    assert 'id="ablage"' in seite
+    assert 'type="file"' in seite
+    assert "Datei hierher ziehen" in seite
+    assert "/upload?name=" in seite  # das Skript ist eingebettet
+
+
+def test_ergebnisseite_bietet_die_ablageflaeche_ebenfalls(ergebnisseite):
+    """Nach einer Analyse soll man direkt die nächste Datei hineinziehen können."""
+    assert 'id="ablage"' in ergebnisseite
+
+
+def test_hochladen_und_analysieren(basis, testdaten_pfad):
+    inhalt = testdaten_pfad.read_bytes()
+    status, pfad = lade_hoch(basis, "mein_log.csv", inhalt)
+    assert status == 200
+
+    abgelegt = Path(pfad)
+    assert abgelegt.is_file()
+    assert abgelegt.name == "mein_log.csv"
+    assert abgelegt.read_bytes() == inhalt
+
+    status, seite, _ = hole(basis, analyse_url(pfad))
+    assert status == 200
+    assert "BESTANDEN" in seite
+    assert seite.count("<svg") == 2
+
+
+def test_hochgeladene_datei_landet_im_ablageordner(basis, server, testdaten_pfad):
+    _status, pfad = lade_hoch(basis, "irgendwo.csv", testdaten_pfad.read_bytes())
+    assert Path(pfad).parent == server.upload_dir
+
+
+def test_original_bleibt_unberuehrt(basis, testdaten_pfad):
+    vorher = testdaten_pfad.read_bytes()
+    lade_hoch(basis, "kopie.csv", vorher)
+    assert testdaten_pfad.read_bytes() == vorher
+
+
+@pytest.mark.parametrize("endung", sorted(ERLAUBTE_ENDUNGEN))
+def test_erlaubte_endungen_werden_angenommen(basis, testdaten_pfad, endung):
+    status, _pfad = lade_hoch(basis, f"log{endung}", testdaten_pfad.read_bytes())
+    assert status == 200
+
+
+@pytest.mark.parametrize("name", ["log.exe", "log.bat", "log.py", "log", "log.csv.exe"])
+def test_fremde_dateitypen_werden_abgelehnt(basis, name):
+    status, meldung = lade_hoch(basis, name, b"case_id,activity,timestamp\n")
+    assert status == 415
+    assert "nicht unterstützt" in meldung
+
+
+def test_pfad_im_dateinamen_wird_abgeschnitten(basis, server, testdaten_pfad):
+    """Ein mitgeschickter Pfad darf nicht aus dem Ablageordner herausführen."""
+    status, pfad = lade_hoch(
+        basis, "../../windows/system32/hosts.csv", testdaten_pfad.read_bytes()
+    )
+    assert status == 200
+    abgelegt = Path(pfad)
+    assert abgelegt.name == "hosts.csv"
+    assert abgelegt.parent == server.upload_dir
+
+
+def test_leere_datei_wird_abgelehnt(basis):
+    status, meldung = lade_hoch(basis, "leer.csv", b"")
+    assert status == 400
+    assert "leer" in meldung
+
+
+def test_zu_grosse_datei_wird_abgelehnt(basis):
+    status, meldung = lade_hoch(basis, "riesig.csv", b"x" * (MAX_UPLOAD_BYTES + 1))
+    assert status == 413
+    assert "zu groß" in meldung
+    assert "Pfadfeld" in meldung  # nennt den Ausweg
+
+
+def test_unbekannte_post_adresse(basis):
+    anfrage = urllib.request.Request(
+        basis + "/gibtsnicht", data=b"x", method="POST"
+    )
+    try:
+        urllib.request.urlopen(anfrage)
+        gescheitert = False
+    except urllib.error.HTTPError as fehler:
+        gescheitert = fehler.code == 404
+    assert gescheitert
+
+
+def test_ablageordner_wird_beim_beenden_geraeumt(tmp_path, testdaten_pfad):
+    instanz = create_server(port=0, output_dir=tmp_path, quiet=True)
+    serve_in_thread(instanz)
+    ordner = instanz.upload_dir
+    basis_lokal = f"http://127.0.0.1:{instanz.server_address[1]}"
+    lade_hoch(basis_lokal, "temporaer.csv", testdaten_pfad.read_bytes())
+    assert (ordner / "temporaer.csv").is_file()
+
+    instanz.shutdown()
+    instanz.server_close()
+    assert not ordner.exists(), "Der Ablageordner muss beim Beenden verschwinden"
+
+
+# --- Markup ------------------------------------------------------------------
+
+
+class TagPruefer(HTMLParser):
+    """Zählt öffnende und schließende Tags, um Ungleichgewichte zu finden."""
+
+    LEERE_TAGS = {"meta", "input", "br", "hr", "img", "link", "source", "path", "rect",
+                  "circle", "polygon", "line", "text", "use", "stop", "g", "svg",
+                  "polyline", "ellipse", "defs", "tspan"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.stapel: list[str] = []
+        self.fehler: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in self.LEERE_TAGS:
+            self.stapel.append(tag)
+
+    def handle_endtag(self, tag):
+        if tag in self.LEERE_TAGS:
+            return
+        if not self.stapel:
+            self.fehler.append(f"</{tag}> ohne öffnendes Tag")
+        elif self.stapel[-1] != tag:
+            self.fehler.append(f"</{tag}> schließt {self.stapel[-1]!r}")
+            self.stapel.pop()
+        else:
+            self.stapel.pop()
+
+
+@pytest.mark.parametrize("adresse", ["/", None])
+def test_markup_ist_ausgeglichen(basis, ergebnisseite, adresse):
+    seite = ergebnisseite if adresse is None else hole(basis, adresse)[1]
+    pruefer = TagPruefer()
+    pruefer.feed(seite)
+    assert pruefer.fehler == [], f"Markup-Fehler: {pruefer.fehler[:3]}"
+    assert pruefer.stapel == [], f"nicht geschlossen: {pruefer.stapel}"
+
+
+def test_skript_und_markup_passen_zusammen(basis):
+    """Die IDs im Skript müssen es im Markup wirklich geben."""
+    _status, seite, _ = hole(basis, "/")
+    for kennung in ("ablage", "dateiwahl"):
+        assert f'id="{kennung}"' in seite
+        assert f"getElementById('{kennung}')" in seite
+    for klasse in ("zonetext", "zonehinweis"):
+        assert f'class="{klasse}"' in seite
+        assert f"querySelector('.{klasse}')" in seite
+
+
+def test_seite_laedt_nichts_aus_dem_netz(basis, ergebnisseite):
+    """Die Oberfläche muss offline funktionieren — keine externen Ressourcen."""
+    for seite in (hole(basis, "/")[1], ergebnisseite):
+        assert "http://" not in seite.replace("http://127.0.0.1", "").replace(
+            "http://www.w3.org", ""
+        )
+        assert "https://" not in seite
+        assert "<link" not in seite
+
+
+# --- Namensprüfung (Einheitentests) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "roh, erwartet",
+    [
+        ("log.csv", "log.csv"),
+        ("Mein Log (2024).csv", "Mein Log (2024).csv"),
+        ("C:\\Daten\\export.csv", "export.csv"),
+        ("/home/leona/export.tsv", "export.tsv"),
+        ("../../etc/passwd.csv", "passwd.csv"),
+        ("übung.csv", "übung.csv"),
+    ],
+)
+def test_sicherer_dateiname_akzeptiert(roh, erwartet):
+    assert sicherer_dateiname(roh) == erwartet
+
+
+@pytest.mark.parametrize(
+    "roh",
+    ["", "   ", "log.exe", "log", ".versteckt.csv", "..", "../..", "log.csv.js"],
+)
+def test_sicherer_dateiname_lehnt_ab(roh):
+    assert sicherer_dateiname(roh) is None
+
+
+def test_sicherer_dateiname_entfernt_steuerzeichen():
+    name = sicherer_dateiname("log\x00\n;rm -rf.csv")
+    assert name is not None
+    assert "\x00" not in name and "\n" not in name and ";" not in name
 
 
 # --- Serverstart -------------------------------------------------------------

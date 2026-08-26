@@ -23,8 +23,10 @@ from __future__ import annotations
 import argparse
 import html
 import os
+import shutil
 import socket
 import sys
+import tempfile
 import threading
 import webbrowser
 from http import HTTPStatus
@@ -52,6 +54,14 @@ from src.metrics import format_duration, format_number
 
 DEFAULT_PORT = 8420
 HOST = "127.0.0.1"
+
+# Obergrenze für hochgezogene Dateien. Ein Event-Log ist Text; 64 MB sind sehr
+# großzügig und verhindern zugleich, dass ein Fehlgriff den Arbeitsspeicher füllt.
+MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+ERLAUBTE_ENDUNGEN = {".csv", ".txt", ".tsv", ".log"}
+# Wie viel von einer abgelehnten Anfrage höchstens weggelesen wird, damit die
+# Fehlermeldung den Client noch erreicht (siehe Handler._verwerfe_rumpf).
+DRAIN_LIMIT = 256 * 1024 * 1024
 
 # Welche Dateitypen mit welchem Content-Type ausgeliefert werden.
 CONTENT_TYPES = {
@@ -111,6 +121,20 @@ a { color: var(--akzent); }
   font-size: .84rem; }
 .dateien li a:hover { background: #e8eaf6; }
 .hinweis { color: var(--gedaempft); font-size: .85rem; }
+.ablage { border: 2px dashed #b0bec5; border-radius: 8px; padding: 1.6rem 1rem;
+  text-align: center; cursor: pointer; background: #fafbfc; transition: .15s;
+  margin-bottom: 1rem; }
+.ablage:hover { border-color: var(--akzent); background: #f4f5fd; }
+.ablage.bereit { border-color: var(--akzent); background: #e8eaf6;
+  border-style: solid; }
+.ablage.laedt { border-color: var(--gruen); background: #f1f8f2; cursor: progress; }
+.ablage.fehler { border-color: var(--rot); background: #fdf1f1; }
+.ablage .symbol { font-size: 1.7rem; line-height: 1; }
+.ablage .zonetext { display: block; margin-top: .5rem; font-weight: 600; }
+.ablage .zonehinweis { display: block; margin-top: .25rem; font-size: .82rem;
+  color: var(--gedaempft); }
+.trenner { text-align: center; color: var(--gedaempft); font-size: .8rem;
+  text-transform: uppercase; letter-spacing: .06em; margin: .2rem 0 .8rem; }
 .ampel { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
   margin-right: .4rem; vertical-align: baseline; }
 .fehlerkasten { border-left: 5px solid var(--rot); background: #fdf1f1;
@@ -154,6 +178,7 @@ def _seite(titel: str, untertitel: str, inhalt: str) -> str:
   Läuft lokal auf {HOST} — es werden keine Daten übertragen.
   Alle Dateien liegen zusätzlich im Ordner <code>output/</code>.
 </footer>
+<script>{SKRIPT}</script>
 </body>
 </html>
 """
@@ -168,20 +193,112 @@ def _formular(pfad: str = "", fehler: str | None = None) -> str:
   <h2>Das hat nicht geklappt</h2>
   <p>{fehler}</p>
 </section>"""
+    endungen = ", ".join(sorted(ERLAUBTE_ENDUNGEN))
     return f"""
 <section>
   <h2>Event-Log auswählen</h2>
+  <div class="ablage" id="ablage" tabindex="0" role="button"
+       aria-label="Datei hierher ziehen oder klicken zum Auswählen">
+    <span class="symbol">⇩</span>
+    <span class="zonetext">Datei hierher ziehen</span>
+    <span class="zonehinweis">oder klicken, um eine Datei auszuwählen
+      ({e(endungen)}, max. {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)</span>
+  </div>
+  <input type="file" id="dateiwahl" accept=".csv,.txt,.tsv,.log" hidden>
+  <p class="trenner">oder Pfad eingeben</p>
   <form action="/analyze" method="get">
     <input type="text" name="path" value="{e(vorgabe)}"
-           placeholder="z. B. data\\mein_log.csv" autofocus>
+           placeholder="z. B. data\\mein_log.csv">
     <button type="submit">Analysieren</button>
   </form>
   <p class="hinweis">
-    Pfad zur CSV mit den Rollen <code>case_id</code>, <code>activity</code>,
+    Gebraucht werden die Rollen <code>case_id</code>, <code>activity</code>,
     <code>timestamp</code>. Spaltennamen, Trennzeichen und Kodierung werden
     automatisch erkannt. Relative Pfade beziehen sich auf den Projektordner.
+    Hineingezogene Dateien werden nur für diese Auswertung zwischengespeichert —
+    Ihr Original bleibt unberührt.
   </p>
 </section>{fehlerblock}"""
+
+
+# Kleines Skript ohne Framework: Ziehen-und-Ablegen sowie der Dateiauswahl-Dialog
+# schicken den Dateiinhalt an /upload. Der Server legt ihn ab und antwortet mit
+# dem Pfad; danach wird die normale Analyse-Adresse aufgerufen. Dadurch bleibt
+# die Ergebnisseite eine ganz gewöhnliche URL — mit Verlauf und Zurück-Taste.
+SKRIPT = """
+(function () {
+  var ablage = document.getElementById('ablage');
+  var auswahl = document.getElementById('dateiwahl');
+  if (!ablage || !auswahl) { return; }
+
+  var text = ablage.querySelector('.zonetext');
+  var hinweis = ablage.querySelector('.zonehinweis');
+  var standardText = text.textContent;
+  var standardHinweis = hinweis.textContent;
+
+  function zustand(klasse, ueberschrift, unterzeile) {
+    ablage.className = 'ablage' + (klasse ? ' ' + klasse : '');
+    text.textContent = ueberschrift;
+    hinweis.textContent = unterzeile;
+  }
+
+  function senden(datei) {
+    if (!datei) { return; }
+    zustand('laedt', datei.name + ' wird analysiert …', 'Einen Moment bitte.');
+    fetch('/upload?name=' + encodeURIComponent(datei.name), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: datei
+    }).then(function (antwort) {
+      return antwort.text().then(function (koerper) {
+        if (!antwort.ok) { throw new Error(koerper || ('HTTP ' + antwort.status)); }
+        return koerper;
+      });
+    }).then(function (pfad) {
+      window.location.href = '/analyze?path=' + encodeURIComponent(pfad);
+    }).catch(function (fehler) {
+      zustand('fehler', 'Das hat nicht geklappt', String(fehler.message || fehler));
+    });
+  }
+
+  ['dragenter', 'dragover'].forEach(function (name) {
+    ablage.addEventListener(name, function (ereignis) {
+      ereignis.preventDefault();
+      zustand('bereit', 'Loslassen zum Analysieren', standardHinweis);
+    });
+  });
+  ['dragleave', 'dragend'].forEach(function (name) {
+    ablage.addEventListener(name, function (ereignis) {
+      // Beim Wechsel zwischen den Kindelementen feuert dragleave ebenfalls.
+      // Ohne diese Prüfung flackert die Fläche bei jeder Mausbewegung.
+      if (ereignis.relatedTarget && ablage.contains(ereignis.relatedTarget)) { return; }
+      zustand('', standardText, standardHinweis);
+    });
+  });
+  ablage.addEventListener('drop', function (ereignis) {
+    ereignis.preventDefault();
+    var dateien = ereignis.dataTransfer && ereignis.dataTransfer.files;
+    senden(dateien && dateien[0]);
+  });
+
+  ablage.addEventListener('click', function () { auswahl.click(); });
+  ablage.addEventListener('keydown', function (ereignis) {
+    if (ereignis.key === 'Enter' || ereignis.key === ' ') {
+      ereignis.preventDefault();
+      auswahl.click();
+    }
+  });
+  auswahl.addEventListener('change', function () { senden(auswahl.files[0]); });
+
+  // Ein Fehlgriff neben die Ablagefläche soll nicht dazu führen, dass der
+  // Browser die Datei einfach anzeigt und die Seite verlässt.
+  ['dragover', 'drop'].forEach(function (name) {
+    window.addEventListener(name, function (ereignis) {
+      if (!ablage.contains(ereignis.target)) { ereignis.preventDefault(); }
+    });
+  });
+})();
+"""
 
 
 def start_page(pfad: str = "", fehler: str | None = None) -> str:
@@ -551,6 +668,28 @@ def result_page(ergebnis, output_dir: Path) -> str:
 # --- Server -----------------------------------------------------------------
 
 
+def sicherer_dateiname(roh: str) -> str | None:
+    """Macht aus einem vom Browser gemeldeten Namen einen unbedenklichen Dateinamen.
+
+    Der Name kommt vom Client und ist damit nichts, worauf man sich verlassen
+    darf. Drei Stufen: nur den Basisnamen behalten (ein mitgeschickter Pfad wird
+    weggeschnitten), Endung gegen eine Positivliste prüfen, und übrige Zeichen
+    auf einen harmlosen Vorrat beschränken. Gibt None zurück, wenn nichts
+    Brauchbares übrig bleibt.
+    """
+    name = unquote(roh or "").strip().replace("\\", "/")
+    name = name.split("/")[-1]
+    if not name or name.startswith(".") or ".." in name:
+        return None
+    if Path(name).suffix.lower() not in ERLAUBTE_ENDUNGEN:
+        return None
+    erlaubt = " ._-()[]"
+    gesaeubert = "".join(z for z in name if z.isalnum() or z in erlaubt).strip()
+    if not gesaeubert or gesaeubert.startswith("."):
+        return None
+    return gesaeubert
+
+
 class ProcessMiningServer(HTTPServer):
     """HTTPServer, der Ausgabeordner und Einstellungen an die Handler weitergibt.
 
@@ -568,12 +707,20 @@ class ProcessMiningServer(HTTPServer):
         self.output_dir = Path(output_dir)
         self.config = config
         self.quiet = quiet
+        # Hineingezogene Dateien landen in einem Ordner, der nur so lange lebt wie
+        # der Server. Das Original des Nutzers bleibt unangetastet, und im Projekt
+        # sammeln sich keine Kopien an.
+        self.upload_dir = Path(tempfile.mkdtemp(prefix="process-mining-upload-"))
         super().__init__(adresse, handler)
 
     def server_bind(self) -> None:
         if os.name == "nt":  # muss vor dem bind() gesetzt sein
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+
+    def server_close(self) -> None:
+        super().server_close()
+        shutil.rmtree(self.upload_dir, ignore_errors=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -583,6 +730,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         if not getattr(self.server, "quiet", False):
             print(f"  {self.address_string()} {format % args}", flush=True)
+
+    def _sende_text(self, inhalt: str, status: HTTPStatus = HTTPStatus.OK) -> None:
+        daten = inhalt.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(daten)))
+        self.end_headers()
+        self.wfile.write(daten)
 
     def _sende_html(self, inhalt: str, status: HTTPStatus = HTTPStatus.OK) -> None:
         daten = inhalt.encode("utf-8")
@@ -611,6 +766,94 @@ class Handler(BaseHTTPRequestHandler):
                 start_page(fehler=f"Unbekannte Adresse: {e(pfad)}"),
                 HTTPStatus.NOT_FOUND,
             )
+
+    def _verwerfe_rumpf(self, laenge: int) -> None:
+        """Liest den Anfragerumpf weg, bevor eine Ablehnung gesendet wird.
+
+        Antwortet man, ohne den Rumpf zu lesen, sendet der Client noch Daten in
+        eine Verbindung, die gleich geschlossen wird — Windows quittiert das mit
+        einem Verbindungsabbruch, und im Browser erscheint ein Netzwerkfehler
+        statt der eigentlichen Meldung. Begrenzt, damit ein absurd großer Rumpf
+        den Server nicht beschäftigt.
+        """
+        offen = min(max(laenge, 0), DRAIN_LIMIT)
+        while offen > 0:
+            block = self.rfile.read(min(65536, offen))
+            if not block:
+                return
+            offen -= len(block)
+
+    def do_POST(self) -> None:  # noqa: N802 - von BaseHTTPRequestHandler vorgegeben
+        zerlegt = urlparse(self.path)
+        if unquote(zerlegt.path) == "/upload":
+            self._upload(parse_qs(zerlegt.query))
+            return
+        try:
+            laenge = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            laenge = 0
+        self._verwerfe_rumpf(laenge)  # sonst bricht die Verbindung vor der Antwort ab
+        self._sende_text("Unbekannte Adresse.", HTTPStatus.NOT_FOUND)
+
+    # --- /upload --------------------------------------------------------
+    def _upload(self, parameter: dict[str, list[str]]) -> None:
+        """Nimmt eine hineingezogene Datei entgegen und antwortet mit ihrem Pfad.
+
+        Der Browser schickt den reinen Dateiinhalt im Rumpf — kein Multipart.
+        Das spart einen eigenen Parser (das Modul ``cgi`` gibt es seit Python 3.13
+        nicht mehr) und macht die Prüfung überschaubar: Länge, Endung, Name.
+
+        Geantwortet wird nur mit dem Ablagepfad; die Analyse läuft danach über die
+        gewohnte Adresse ``/analyze``. Dadurch bleibt die Ergebnisseite eine
+        normale URL mit funktionierender Zurück-Taste.
+        """
+        try:
+            laenge = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            laenge = -1
+
+        name = sicherer_dateiname((parameter.get("name") or [""])[0])
+        if name is None:
+            self._verwerfe_rumpf(laenge)
+            self._sende_text(
+                "Dieser Dateityp wird nicht unterstützt. Erlaubt sind: "
+                + ", ".join(sorted(ERLAUBTE_ENDUNGEN)),
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+            )
+            return
+
+        if laenge <= 0:
+            self._sende_text("Die Datei ist leer.", HTTPStatus.BAD_REQUEST)
+            return
+        if laenge > MAX_UPLOAD_BYTES:
+            self._verwerfe_rumpf(laenge)
+            grenze = MAX_UPLOAD_BYTES // (1024 * 1024)
+            self._sende_text(
+                f"Die Datei ist zu groß ({laenge / 1024 / 1024:.1f} MB). "
+                f"Erlaubt sind bis zu {grenze} MB — größere Logs bitte über das "
+                f"Pfadfeld analysieren.",
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+            )
+            return
+
+        ziel = self.server.upload_dir / name
+        try:
+            with ziel.open("wb") as datei:
+                offen = laenge
+                while offen > 0:
+                    block = self.rfile.read(min(65536, offen))
+                    if not block:
+                        break
+                    datei.write(block)
+                    offen -= len(block)
+        except OSError as fehler:
+            self._sende_text(
+                f"Die Datei konnte nicht gespeichert werden: {fehler}",
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+            return
+
+        self._sende_text(str(ziel))
 
     # --- /analyze -------------------------------------------------------
     def _analyse(self, parameter: dict[str, list[str]]) -> None:

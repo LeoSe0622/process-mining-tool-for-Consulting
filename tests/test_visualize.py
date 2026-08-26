@@ -26,11 +26,13 @@ from src.dotexport import to_dot
 from src.ingest import Event
 from src.main import Analysis, AnalysisConfig, analyse
 from src.metrics import format_duration
-from src.svgexport import layout_layered, to_svg
+from src.svgexport import layout_layered, to_svg, umbrechen
 from src.visualize import (
     AMPEL_FARBEN,
     FARBE_STARTKNOTEN,
     FARBE_ZUSATZSCHRITT,
+    MAX_GENANNTE_FAELLE,
+    _fallliste,
     build_process_map,
     build_variant_comparison,
     classify_edge,
@@ -470,6 +472,99 @@ def test_svg_maskiert_sonderzeichen(analysis):
     quelltext = to_svg(graph)
     ET.fromstring(quelltext)  # muss parsebar bleiben
     assert "&amp;" in quelltext and "&lt;" in quelltext
+
+
+# --- Seitenverhältnis bei großen Logs ----------------------------------------
+
+
+def _grosses_log(tmp_path, faelle: int = 300) -> Path:
+    """Ein Log in realistischer Größe — viele Fälle auf wenige Varianten verteilt."""
+    zeilen = ["case_id,activity,timestamp"]
+    start = datetime(2024, 1, 2, 8, 0)
+    for nummer in range(faelle):
+        zeitpunkt = start + timedelta(hours=nummer * 3)
+        folge = ["Antrag eingegangen", "Pruefung", "Genehmigung"]
+        if nummer % 7 == 0:
+            folge = ["Antrag eingegangen", "Pruefung", "Nachfrage", "Pruefung", "Genehmigung"]
+        elif nummer % 11 == 0:
+            folge = ["Antrag eingegangen", "Ablehnung"]
+        for aktivitaet in folge:
+            zeilen.append(f"K{nummer:04d},{aktivitaet},{zeitpunkt:%Y-%m-%dT%H:%M:%S}")
+            zeitpunkt += timedelta(hours=5)
+    pfad = tmp_path / "gross.csv"
+    pfad.write_text("\n".join(zeilen) + "\n", encoding="utf-8")
+    return pfad
+
+
+def test_variantenbild_bleibt_bei_vielen_faellen_lesbar(tmp_path):
+    """Regression: die Fallliste in der Beschriftung zog das Bild in die Breite.
+
+    Bei 300 Fällen nannte die Beschriftung des Happy Path jede einzelne Fall-ID.
+    Diese eine Zeile wurde tausende Pixel breit, bestimmte die Spaltenbreite und
+    drückte das eingepasste Bild auf einen Strich zusammen (Seitenverhältnis 21:1).
+    """
+    ergebnis = analyse(_grosses_log(tmp_path))
+    quelltext = to_svg(build_variant_comparison(ergebnis))
+    wurzel = ET.fromstring(quelltext)
+    breite, hoehe = float(wurzel.get("width")), float(wurzel.get("height"))
+
+    assert breite / hoehe < 4.0, (
+        f"Bild ist {breite:.0f}x{hoehe:.0f} — zu flach zum Lesen"
+    )
+    assert breite < 2500, f"Bild ist mit {breite:.0f}px unnötig breit"
+
+
+def test_lange_falllisten_werden_gekuerzt(tmp_path):
+    ergebnis = analyse(_grosses_log(tmp_path))
+    quelltext = to_svg(build_variant_comparison(ergebnis))
+    assert "weitere" in quelltext
+    # Keine einzelne Textzeile darf ausufern
+    for treffer in re.findall(r">([^<]{40,})<", quelltext):
+        assert len(treffer) < 200, f"zu lange Textzeile: {treffer[:80]}…"
+
+
+def test_prozesslandkarte_bleibt_bei_vielen_faellen_lesbar(tmp_path):
+    ergebnis = analyse(_grosses_log(tmp_path))
+    wurzel = ET.fromstring(to_svg(build_process_map(ergebnis)))
+    breite, hoehe = float(wurzel.get("width")), float(wurzel.get("height"))
+    assert breite / hoehe < 4.0
+
+
+@pytest.mark.parametrize(
+    "anzahl, erwartet_enthaelt",
+    [
+        (3, "C1, C2, C3"),
+        (6, "C6"),
+        (7, "und 1 weitere"),
+        (200, "und 194 weitere"),
+    ],
+)
+def test_fallliste_wird_gekuerzt(anzahl, erwartet_enthaelt):
+    faelle = tuple(f"C{nummer}" for nummer in range(1, anzahl + 1))
+    assert erwartet_enthaelt in _fallliste(faelle)
+
+
+def test_fallliste_nennt_hoechstens_sechs_ids():
+    text = _fallliste(tuple(f"C{nummer}" for nummer in range(50)))
+    assert text.count(",") <= MAX_GENANNTE_FAELLE  # 5 Trenner + evtl. einer im Rest
+
+
+@pytest.mark.parametrize(
+    "text, max_breite, mindestens",
+    [
+        ("kurz", 500.0, 1),
+        ("ein ziemlich langer Text der umgebrochen werden muss", 60.0, 4),
+        ("Fälle: A, B, C, D, E, F, G, H, I, J, K, L", 80.0, 3),
+    ],
+)
+def test_umbrechen(text, max_breite, mindestens):
+    zeilen = umbrechen(text, max_breite)
+    assert len(zeilen) >= mindestens
+    assert " ".join(zeilen) == text  # es geht nichts verloren
+
+
+def test_umbrechen_laesst_kurzen_text_unangetastet():
+    assert umbrechen("kurz", 500.0) == ["kurz"]
 
 
 # --- Schreiben ---------------------------------------------------------------

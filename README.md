@@ -24,7 +24,7 @@ Zwei gleichwertige Einstiegspunkte auf **derselben** Pipeline:
 
 | | Aufruf | wofür |
 |---|---|---|
-| **Weboberfläche** | `python -m src.webapp` | Pfad eintippen, alles auf einer Seite ansehen |
+| **Weboberfläche** | `python -m src.webapp` | Datei hineinziehen, alles auf einer Seite ansehen |
 | **Kommandozeile** | `python -m src.main …` | Skripte, Automatisierung, alle Stellschrauben |
 
 Beide schreiben dieselben Dateien nach `output/` — die Weboberfläche zeigt sie
@@ -183,20 +183,40 @@ beenden; mehrere Analysen nacheinander sind ohne Neustart möglich.
 
 | Route | Zweck |
 |---|---|
-| `/` | Eingabefeld für den Pfad zur CSV |
+| `/` | Ablagefläche zum Hineinziehen + Eingabefeld für einen Pfad |
+| `POST /upload?name=…` | nimmt eine hineingezogene Datei entgegen |
 | `/analyze?path=…` | führt die Analyse aus und zeigt alles auf einer Seite |
 | `/download/<datei>` | liefert eine Datei aus `output/` |
+
+**Drag & Drop.** Eine CSV aus einem beliebigen Ordner auf die Fläche ziehen (oder
+darauf klicken und im Dialog auswählen) — die Analyse startet sofort. Die Datei
+wird in einen temporären Ordner gelegt, der beim Beenden des Servers wieder
+verschwindet; das Original bleibt unberührt. Erlaubt sind `.csv`, `.log`, `.tsv`
+und `.txt` bis 64 MB; größere Logs laufen über das Pfadfeld, das ohne
+JavaScript funktioniert.
+
+Der Browser schickt dabei den reinen Dateiinhalt im Anfragerumpf — kein
+Multipart. Das erspart einen eigenen Parser (`cgi` ist seit Python 3.13 aus der
+Standardbibliothek entfernt) und macht die Prüfung überschaubar: Länge, Endung,
+Name. Der Server antwortet nur mit dem Ablagepfad, danach ruft die Seite die
+gewohnte Adresse `/analyze` auf — die Ergebnisseite bleibt also eine normale URL
+mit funktionierender Zurück-Taste.
 
 Die Ergebnisseite enthält Mengengerüst, Selbsttest, Übergänge, Varianten, Rework,
 Wartezeit-Ausreißer, seltene Pfade, Fälle und Validierungsbefunde als Tabellen —
 dieselben Zahlen wie `report.txt` — dazu **beide Prozessbilder direkt eingebettet**
 und Download-Links für jede erzeugte Datei.
 
-**Sicherheit:** `/download/` liefert nur Dateien, die tatsächlich in `output/`
+**Sicherheit.** `/download/` liefert nur Dateien, die tatsächlich in `output/`
 liegen. Der Dateiname wird zuerst dekodiert, dann auf Pfadtrenner und `..` geprüft
 und muss anschließend exakt in der Liste der vorhandenen Dateien stehen — eine
 Whitelist, kein Filter. Ein Ausbruch aus dem Ordner ist damit auch über kodierte
 Zeichen nicht möglich.
+
+Beim Hochladen gilt dieselbe Linie: vom gemeldeten Namen bleibt nur der
+Basisname übrig (ein mitgeschickter Pfad wird abgeschnitten), die Endung muss in
+der Positivliste stehen, und übrige Zeichen werden auf einen harmlosen Vorrat
+beschränkt. Abgelegt wird ausschließlich im temporären Ablageordner.
 
 Bedienfehler (Pfad existiert nicht, Spalten nicht erkannt) erscheinen als
 verständliche Meldung auf derselben Seite, nie als Python-Traceback.
@@ -256,7 +276,7 @@ nicht als `assert`, weil `assert` unter `python -O` entfernt würde.
 python -m pytest
 ```
 
-328 Tests. Datengrundlage der Auswertung ist **ausschließlich**
+366 Tests. Datengrundlage der Auswertung ist **ausschließlich**
 `tests/testdaten.csv`: eine kleine, handgeschriebene Datei mit bewusst eingebauten
 Fehlern und vollständig dokumentiertem Sollergebnis (`tests/testdaten_README.md` —
 inklusive der von Hand nachgerechneten Perzentil-Schwellen).
@@ -303,5 +323,4 @@ die erwarteten Farben. Ein Test stellt zusätzlich sicher, dass das Paket
 ## Noch nicht enthalten
 
 - **XES-Direktimport** über pm4py (aktuell nur CSV-Exporte im XES-Spaltenschema)
-- Datei-Upload per Drag & Drop in der Weboberfläche (aktuell wird ein Pfad
-  eingetippt — das Tool läuft lokal und liest direkt vom Dateisystem)
+- Mehrere Logs gleichzeitig vergleichen (aktuell eines nach dem anderen)
