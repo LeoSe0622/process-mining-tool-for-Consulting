@@ -6,7 +6,7 @@ eine Prozesslandkarte — also das, was in der Diagnosephase sonst von Hand aus
 Systemexporten zusammengesucht wird.
 
 **Stand: Phase 1–4 vollständig — fertig und getestet.**
-
+(In diesem Projekt hat die KI den Großteil der Arbeit übernommen, ich habe angewiesen und verbessert)
 ## Schnellstart
 
 ```bash
