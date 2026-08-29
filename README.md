@@ -1,10 +1,18 @@
+# Entstehung
+
+Spezifikation, Phasenplanung und Abnahme stammen von mir: Ich habe je Phase die Sollergebnisse definiert und Implementierungen gegen diese Kriterien angenommen oder verworfen. Geschrieben wurde der Code KI-unterstützt. Die 366 Tests sind dabei das Abnahmekriterium und nicht die Dekoration: Was sie nicht abdeckt, gilt als nicht fertig.
+
+
+
+
+
 # Process-Mining-Tool for Consulting
 
 Rekonstruiert aus einem Event-Log den **tatsächlich gelebten** Prozess, rechnet die
 Kennzahlen, markiert die Stellen, die erklärungsbedürftig sind, und zeichnet daraus
 eine Prozesslandkarte — also das, was in der Diagnosephase sonst von Hand aus
 Systemexporten zusammengesucht wird.
-(In diesem Projekt hat die KI den Großteil der Arbeit übernommen, ich habe angewiesen und verbessert)
+
 **Stand: Phase 1–4 vollständig — fertig und getestet.**
 
 ## Schnellstart
