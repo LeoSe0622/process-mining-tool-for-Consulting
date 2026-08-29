@@ -4,9 +4,9 @@ Rekonstruiert aus einem Event-Log den **tatsächlich gelebten** Prozess, rechnet
 Kennzahlen, markiert die Stellen, die erklärungsbedürftig sind, und zeichnet daraus
 eine Prozesslandkarte — also das, was in der Diagnosephase sonst von Hand aus
 Systemexporten zusammengesucht wird.
-
-**Stand: Phase 1–4 vollständig — fertig und getestet.**
 (In diesem Projekt hat die KI den Großteil der Arbeit übernommen, ich habe angewiesen und verbessert)
+**Stand: Phase 1–4 vollständig — fertig und getestet.**
+
 ## Schnellstart
 
 ```bash
